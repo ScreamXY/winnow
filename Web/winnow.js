@@ -27,8 +27,8 @@
       hideExplore: true,
       hideSuggestions: true,
       hideSponsored: true,
-      hideSeen: true,
-      flickMode: true,
+      markSeen: true,
+      flickMode: false,
     },
     boot.config || {},
   );
@@ -55,6 +55,8 @@
     'Publicidad',
     'Patrocinado',
   ]);
+  // The line above the first post the person saw before (see "seen posts" below).
+  const SEEN_LINE_LABEL = 'Seen before';
   const LANDMARKS = new Set(['HTML', 'BODY', 'MAIN', 'NAV', 'HEADER', 'FOOTER']);
   // A hidden block must stay small. A bigger block would likely hide real content.
   const MAX_BLOCK_TEXT = 1500;
@@ -117,7 +119,7 @@
     setFlag('data-winnow-hide-explore', config.hideExplore);
     setFlag('data-winnow-hide-suggestions', config.hideSuggestions);
     setFlag('data-winnow-hide-sponsored', config.hideSponsored);
-    setFlag('data-winnow-hide-seen', config.hideSeen);
+    setFlag('data-winnow-mark-seen', config.markSeen);
     setFlag('data-winnow-force-following', config.forceFollowing);
   };
 
@@ -170,6 +172,15 @@
     return LANDMARKS.has(block.tagName) ? null : block;
   };
 
+  // "Suggested for you" accounts always link to the full suggestions list.
+  const PEOPLE_LINK = 'a[href^="/explore/people/"]';
+  const hideSuggestedPeople = (link) => {
+    const block = blockOf(link);
+    if (block) {
+      mark(block, 'suggestion');
+    }
+  };
+
   // The first photo or video of a post: a picture at least half as wide as the post. The author's
   // avatar in the header is much smaller.
   const mediaOf = (article) => {
@@ -208,10 +219,11 @@
 
   const textSeen = new WeakMap();
 
-  // Posts the person scrolled past in the home feed. They are hidden from the next page load on, so
-  // the feed starts with new posts and goes on where the person stopped. Posts seen since this load
-  // stay, so scrolling back up still works. Only post codes and a day number are kept, in the page's
-  // own storage on the device.
+  // Posts the person scrolled past in the home feed. From the next page load on, a line ("Seen
+  // before") sits above the first of them, so the person sees where the new posts end. The posts are
+  // not hidden: Instagram loads the feed a page at a time, and behind the new posts a row of hidden
+  // posts left the feed empty for half a minute while Instagram loaded them. Only post codes and a
+  // day number are kept, in the page's own storage on the device.
   const SEEN_KEY = 'winnow.seenPosts';
   const SEEN_DAYS = 30;
   const SEEN_MAX = 3000;
@@ -246,7 +258,7 @@
     try {
       localStorage.setItem(SEEN_KEY, JSON.stringify(seenPosts));
     } catch (_) {
-      // Storage is full or blocked. The feed still works; seen posts stay visible.
+      // Storage is full or blocked. The feed still works, without the line.
     }
   };
 
@@ -272,6 +284,117 @@
     return null;
   };
 
+  // Why each post that was hidden on this page load was hidden, by post code, so the post is hidden
+  // again at once when Instagram adds it again.
+  const hiddenPosts = new Map();
+
+  // The first post in the feed on this page load that was seen before; the line sits above it.
+  // Instagram adds posts in the order of the feed, so the first one found is the first in the feed.
+  // It is chosen once, so the line never moves to another post while the person scrolls, unless
+  // that post turns out to be an ad or a suggestion and is hidden.
+  let seenLine = null;
+
+  const hidePost = (article, reason) => {
+    mark(article, reason);
+    const code = postCode(article);
+    if (code) {
+      hiddenPosts.set(code, reason);
+    }
+    if (code !== null && code === seenLine) {
+      // A hidden post cannot show the line; the next seen post takes it.
+      seenLine = null;
+      document
+        .querySelectorAll('[data-winnow-seen-line]')
+        .forEach((element) => element.removeAttribute('data-winnow-seen-line'));
+    }
+  };
+
+  // Hides a post that was hidden already on this page load, and puts the line above the first post
+  // that was seen before.
+  const markKnownPost = (article) => {
+    const code = postCode(article);
+    if (!code) {
+      return;
+    }
+    const reason = hiddenPosts.get(code);
+    if (reason) {
+      mark(article, reason);
+      return;
+    }
+    if (!config.markSeen || currentRoute() !== 'home') {
+      return;
+    }
+    if (seenLine === null && seenBefore.has(code) && !article.hasAttribute('data-winnow-hidden')) {
+      seenLine = code;
+    }
+    if (code === seenLine && !article.hasAttribute('data-winnow-seen-line')) {
+      article.setAttribute('data-winnow-seen-line', '');
+    }
+  };
+
+  // Ads and suggested posts, by the labels in the post header. Checked again only when the post's
+  // text changed.
+  const hideByLabel = (article) => {
+    const length = (article.textContent || '').length;
+    if (textSeen.get(article) === length) {
+      return;
+    }
+    const texts = headerTexts(article);
+    if (!texts) {
+      return;
+    }
+    textSeen.set(article, length);
+    if (texts.some((text) => SUGGESTED_LABELS.has(text))) {
+      hidePost(article, 'suggestion');
+    } else if (texts.some((text) => SPONSORED_LABELS.has(text))) {
+      hidePost(article, 'sponsored');
+    }
+  };
+
+  // Everything Winnow decides about one post: ads and suggestions first, so a hidden post never
+  // takes the line.
+  const classifyPost = (article) => {
+    hideByLabel(article);
+    markKnownPost(article);
+  };
+
+  // A post inside another post (for example a shared post) belongs to the outer one.
+  const outerPost = (element) => {
+    let outer = element;
+    for (let up = outer.parentElement; up; up = up.parentElement) {
+      if (up.tagName === 'ARTICLE') {
+        outer = up;
+      }
+    }
+    return outer;
+  };
+
+  // Marks known posts and suggested accounts the moment Instagram adds them, before the page is drawn
+  // again. Instagram keeps only a few posts in the page: it removes posts far above the screen, adds
+  // them again on the way back up, and remembers how tall each one was. A post that was drawn at
+  // another height even for one frame, and was hidden (or got the line) only later, put that memory
+  // out of step, and the feed jumped by whole posts (often to the top). A mutation observer runs
+  // before the next frame; the scan runs later.
+  const markAdded = (records) => {
+    const posts = new Set();
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (!(node instanceof Element)) {
+          continue;
+        }
+        const people = node.matches(PEOPLE_LINK) ? [node] : node.querySelectorAll(PEOPLE_LINK);
+        for (const link of people) {
+          hideSuggestedPeople(link);
+        }
+        const own = node.closest('article');
+        for (const article of own ? [own] : node.getElementsByTagName('article')) {
+          posts.add(outerPost(article));
+        }
+      }
+    }
+    posts.forEach(classifyPost);
+  };
+
   const scan = () => {
     ensureStyle();
     applyFlags();
@@ -280,49 +403,12 @@
       .querySelectorAll('a[href="/reels/"]')
       .forEach((link) => mark(navItemOf(link), 'reels'));
 
-    // "Suggested for you" accounts always link to the full suggestions list.
-    document.querySelectorAll('a[href^="/explore/people/"]').forEach((link) => {
-      const block = blockOf(link);
-      if (block) {
-        mark(block, 'suggestion');
-      }
-    });
+    document.querySelectorAll(PEOPLE_LINK).forEach(hideSuggestedPeople);
 
-    // Posts seen before this page load.
-    let hidSeen = false;
-    if (config.hideSeen && seenBefore.size > 0 && currentRoute() === 'home') {
-      topLevelArticles().forEach((article) => {
-        if (article.hasAttribute('data-winnow-hidden')) {
-          return;
-        }
-        const code = postCode(article);
-        if (code && seenBefore.has(code)) {
-          mark(article, 'seen');
-          hidSeen = true;
-        }
-      });
-    }
-
-    // Posts: check each post again only when its text changed. Only the post header counts.
-    document.querySelectorAll('article').forEach((article) => {
-      if (article.getAttribute('data-winnow-hidden') === 'seen') {
-        return;
-      }
-      const length = (article.textContent || '').length;
-      if (textSeen.get(article) === length) {
-        return;
-      }
-      const texts = headerTexts(article);
-      if (!texts) {
-        return;
-      }
-      textSeen.set(article, length);
-      if (texts.some((text) => SUGGESTED_LABELS.has(text))) {
-        mark(article, 'suggestion');
-      } else if (texts.some((text) => SPONSORED_LABELS.has(text))) {
-        mark(article, 'sponsored');
-      }
-    });
+    // Most posts are classified as they arrive (`markAdded`); this catches a post whose header or
+    // link to itself came later.
+    const articles = topLevelArticles();
+    articles.forEach(classifyPost);
 
     // Suggestion headings outside posts, for example in the activity list.
     // Not in messages: a chat message may contain the same words.
@@ -359,28 +445,20 @@
       mark(onlyChild ? wrapper : svg, 'back');
     });
 
-    markFeed();
-
-    if (hidSeen) {
-      // Instagram loads more posts when the end of the list comes near; hidden posts brought it nearer.
-      window.dispatchEvent(new Event('scroll'));
-    }
+    markFeed(articles);
   };
 
   const topLevelArticles = () =>
-    [...document.querySelectorAll('article')].filter(
-      (article) => !(article.parentElement && article.parentElement.closest('article')),
-    );
+    [...document.querySelectorAll('article')].filter((article) => outerPost(article) === article);
 
   // The app shows the stories tray in a room above the feed. The room is a margin on the list that
   // holds the posts, not on the first post: Instagram keeps only a few posts in the page and
   // removes the ones far above the screen, so the first post in the page is often not the first
   // post of the feed.
-  const feedList = () => {
+  const feedList = (articles) => {
     if (currentRoute() !== 'home') {
       return null;
     }
-    const articles = topLevelArticles();
     if (articles.length === 0) {
       return null;
     }
@@ -407,18 +485,35 @@
   // Where the room for the tray was last reported. Content above the feed can change size (for
   // example when the back arrow is hidden), and then the app must place the tray again.
   let lastRoomTop = null;
+  let lastList = null;
+  // Where the posts were last reported, so flick mode never stops at a place where a post used to be.
+  let lastPosts = '';
+
+  // The room for the tray as the page draws it: the list's top margin (see winnow.css).
+  const roomHeight = (list) => (list ? parseFloat(getComputedStyle(list).marginTop) || 0 : 0);
 
   const roomOf = (list) => {
     if (!list) {
       return null;
     }
     const rect = list.getBoundingClientRect();
-    const space = parseFloat(getComputedStyle(list).marginTop) || 0;
-    return { top: rect.top + window.scrollY - space, left: rect.left, width: rect.width };
+    return {
+      top: rect.top + window.scrollY - roomHeight(list),
+      left: rect.left,
+      width: rect.width,
+    };
   };
 
-  const markFeed = () => {
-    const list = feedList();
+  // Scroll anchoring is off in the feed (winnow.css), so when something above the list of posts
+  // changes size while the list is above the screen, this keeps the posts on screen where they are.
+  const keepPostsInPlace = (listWasAbove, change) => {
+    if (listWasAbove && change !== 0) {
+      window.scrollBy(0, change);
+    }
+  };
+
+  const markFeed = (articles = topLevelArticles()) => {
+    const list = feedList(articles);
     let changed = false;
     const dialogOpen = isDialogOpen();
     if (dialogOpen !== dialogWasOpen) {
@@ -438,11 +533,26 @@
     const room = roomOf(list);
     const roomTop = room ? Math.round(room.top) : null;
     if (roomTop !== lastRoomTop) {
+      // Content above the feed changed size.
+      if (list !== null && list === lastList && lastRoomTop !== null && roomTop !== null) {
+        keepPostsInPlace(list.getBoundingClientRect().top < 0, roomTop - lastRoomTop);
+      }
       lastRoomTop = roomTop;
       changed = true;
     }
+    lastList = list;
+    if (config.flickMode) {
+      const posts = postPositions(articles)
+        .map((p) => Math.round(p.top) + ':' + Math.round(p.height))
+        .join(',');
+      if (posts !== lastPosts) {
+        lastPosts = posts;
+        changed = true;
+      }
+    }
     if (changed) {
-      post({ type: 'layoutChanged' });
+      // With the layout, so the app need not ask for it.
+      post({ type: 'layoutChanged', layout: layout(articles) });
     }
   };
 
@@ -516,7 +626,7 @@
   // the page scrolls; each post is recorded once per page load.
   const recorded = new WeakSet();
   const recordSeen = () => {
-    if (!config.hideSeen || currentRoute() !== 'home') {
+    if (!config.markSeen || currentRoute() !== 'home') {
       return;
     }
     const top = topInset();
@@ -555,18 +665,25 @@
     { passive: true },
   );
 
-  // Post positions for flick mode. The app asks for this when a drag starts.
-  const layout = () => {
-    const route = currentRoute();
+  // Post positions in the page, for flick mode.
+  const postPositions = (articles) => {
     const posts = [];
-    if (route === 'home') {
-      topLevelArticles().forEach((article) => {
+    if (currentRoute() === 'home') {
+      articles.forEach((article) => {
         const rect = article.getBoundingClientRect();
         if (rect.height > 40) {
           posts.push({ top: rect.top + window.scrollY, height: rect.height });
         }
       });
     }
+    return posts;
+  };
+
+  // The feed layout for flick mode and the stories tray. The app asks for it when a drag starts and
+  // whenever the page reports a change.
+  const layout = (articles = topLevelArticles()) => {
+    const route = currentRoute();
+    const posts = postPositions(articles);
     const insets = chromeInsets();
     const stories = route === 'home' ? roomOf(document.querySelector('[data-winnow-feed]')) : null;
     return JSON.stringify({
@@ -582,9 +699,15 @@
   // Makes room for the stories tray above the feed. Returns the new layout.
   const setStoriesSpace = (height) => {
     const pixels = Math.max(0, Math.round(Number(height) || 0));
+    const list = document.querySelector('[data-winnow-feed]');
+    const listWasAbove = list !== null && list.getBoundingClientRect().top < 0;
+    const before = roomHeight(list);
     document.documentElement.style.setProperty('--winnow-stories-space', pixels + 'px');
     setFlag('data-winnow-stories', pixels > 0);
     markFeed();
+    if (document.querySelector('[data-winnow-feed]') === list) {
+      keepPostsInPlace(listWasAbove, roomHeight(list) - before);
+    }
     return layout();
   };
 
@@ -596,8 +719,15 @@
   window.__winnow = { configure, layout, scan, setStoriesSpace, version: 1 };
 
   const start = () => {
+    document.documentElement.style.setProperty(
+      '--winnow-seen-label',
+      JSON.stringify(SEEN_LINE_LABEL),
+    );
     scan();
-    new MutationObserver(scheduleScan).observe(document.documentElement, {
+    new MutationObserver((records) => {
+      markAdded(records);
+      scheduleScan();
+    }).observe(document.documentElement, {
       childList: true,
       subtree: true,
     });

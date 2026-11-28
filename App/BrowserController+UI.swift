@@ -81,7 +81,12 @@ extension BrowserController {
             return
         }
         if type == "layoutChanged" {
-            refreshLayout()
+            // The page sends the new layout with the message; ask for it only when it is missing.
+            if let json = message["layout"] as? String {
+                applyLayout(json)
+            } else {
+                refreshLayout()
+            }
         } else if type == "home" {
             goHome()
         }
@@ -102,8 +107,16 @@ extension BrowserController {
     /// Goes back to the newest feed entry in the history (`FeedHistory`). Returns false when there is
     /// none.
     func goBackToFeed() -> Bool {
-        let backList = webView.backForwardList.backList
-        guard let index = FeedHistory.feedEntry(in: backList.map(\.url), settings: settings) else {
+        let history = webView.backForwardList
+        let backList = history.backList
+        var newestLogin: Int?
+        if let loginItem {
+            newestLogin = loginItem == history.currentItem ? backList.count : backList.lastIndex(of: loginItem)
+        }
+        guard
+            let index = FeedHistory.feedEntry(
+                in: backList.map(\.url), current: webView.url, newestLogin: newestLogin, settings: settings)
+        else {
             return false
         }
         webView.go(to: backList[index])

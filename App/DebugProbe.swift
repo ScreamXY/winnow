@@ -9,7 +9,8 @@
     ///    (`xcrun devicectl device copy to --domain-type appDataContainer
     ///    --domain-identifier com.screamxy.winnow …`). The script runs in Winnow's script world as
     ///    the body of an async function, so it can `return` a value.
-    ///    `request-strip.js` runs in the stories strip instead.
+    ///    `request-strip.js` runs in the stories strip instead, and `request-page.js` in the page's
+    ///    own script world (where Instagram's scripts run).
     /// 2. Copy back `Documents/probe/response.json`. It holds the value (or the error) and the
     ///    native scroll state, including the last flick mode decisions.
     ///
@@ -54,6 +55,12 @@
                 try? FileManager.default.removeItem(at: stripRequest)
                 run(script, in: strip)
             }
+            // In Instagram's own script world, for example to see which of its scripts moves the page.
+            let pageRequest = folder.appending(path: "request-page.js")
+            if let script = try? String(contentsOf: pageRequest, encoding: .utf8) {
+                try? FileManager.default.removeItem(at: pageRequest)
+                run(script, in: webView, world: .page)
+            }
             let snapshot = folder.appending(path: "snapshot.request")
             if FileManager.default.fileExists(atPath: snapshot.path()) {
                 try? FileManager.default.removeItem(at: snapshot)
@@ -61,8 +68,8 @@
             }
         }
 
-        private func run(_ script: String, in target: WKWebView?) {
-            target?.callAsyncJavaScript(script, arguments: [:], in: nil, in: .defaultClient) { [weak self] result in
+        private func run(_ script: String, in target: WKWebView?, world: WKContentWorld = .defaultClient) {
+            target?.callAsyncJavaScript(script, arguments: [:], in: nil, in: world) { [weak self] result in
                 guard let self else {
                     return
                 }

@@ -74,11 +74,9 @@ extension BrowserController {
             "return window.__winnow ? window.__winnow.setStoriesSpace(height) : null",
             arguments: ["height": height], in: nil, in: .defaultClient
         ) { [weak self] result in
-            guard let self, case .success(let value) = result, let json = value as? String else {
-                return
+            if let self, case .success(let value) = result, let json = value as? String {
+                applyLayout(json)
             }
-            layout = try? JSONDecoder().decode(FeedLayout.self, from: Data(json.utf8))
-            placeStories()
         }
     }
 

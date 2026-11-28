@@ -6,6 +6,12 @@
   dialog (role="dialog", aria-modal), the "Suggested for you" and "Sponsored" labels in post
   headers (and the same words in a caption, which must not hide the post), and a link to each post
   around its time (/p/<code>/), which marks posts as seen.
+  The "Load posts again" tool at the bottom is for the tests only: it puts every post back into the
+  page as a new element, as Instagram does on the way back up the feed, and reports whether Winnow
+  hid a post or added the "Seen before" line only after it was measured. Instagram's list measures
+  posts with a ResizeObserver, after layout (on instagram.com, hidden posts it removed added nothing
+  to its padding), so the tool measures the same way. A read in the same task as the insertion
+  comes before any observer and cannot see Winnow's marks; Winnow does not cover that case.
   Debug builds load it with `-WinnowFixture feed`; Release builds do not contain it.
 -->
 <html lang="en">
@@ -162,7 +168,22 @@
         color: var(--fg);
         font: inherit;
       }
+      .fixture-tools {
+        position: fixed;
+        right: 8px;
+        bottom: 58px;
+        z-index: 2;
+        max-width: 160px;
+        text-align: right;
+        font-size: 12px;
+      }
+      .fixture-tools p {
+        margin: 4px 0 0;
+      }
       @media (min-width: 768px) {
+        .fixture-tools {
+          bottom: 8px;
+        }
         .top-bar,
         .bottom-bar {
           display: none;
@@ -322,5 +343,51 @@
       <div><button type="button" aria-label="New post">＋</button></div>
       <div><a href="/friend_me/" aria-label="Profile">Profile</a></div>
     </div>
+
+    <div class="fixture-tools">
+      <button type="button" id="fixture-load-again">Load posts again</button>
+      <p id="fixture-status" role="status"></p>
+    </div>
+    <script>
+      document.getElementById('fixture-load-again').addEventListener('click', () => {
+        const status = document.getElementById('fixture-status');
+        const firstSize = new Map();
+        const sizes = new ResizeObserver((entries) => {
+          entries.forEach((entry) => {
+            if (!firstSize.has(entry.target)) {
+              firstSize.set(entry.target, {
+                height: entry.contentRect.height,
+                line: entry.target.hasAttribute('data-winnow-seen-line'),
+              });
+            }
+          });
+        });
+        const posts = [...document.querySelectorAll('.feed > article')].map((article) => {
+          const post = article.cloneNode(true);
+          // A new element, as from Instagram: without Winnow's marks.
+          post.removeAttribute('data-winnow-hidden');
+          post.removeAttribute('data-winnow-seen-line');
+          article.replaceWith(post);
+          sizes.observe(post);
+          return post;
+        });
+        setTimeout(() => {
+          sizes.disconnect();
+          const hidden = posts.filter((post) => post.hasAttribute('data-winnow-hidden'));
+          const lines = posts.filter((post) => post.hasAttribute('data-winnow-seen-line'));
+          // Measured at another size than the one it has now: hidden later, or the line came later.
+          const late = posts.filter((post) => {
+            const first = firstSize.get(post);
+            return (
+              !first ||
+              (first.height > 0 && post.hasAttribute('data-winnow-hidden')) ||
+              (!first.line && post.hasAttribute('data-winnow-seen-line'))
+            );
+          });
+          const result = late.length > 0 ? late.length + ' posts changed after measuring' : 'Ready';
+          status.textContent = result + ': ' + hidden.length + ' hidden, ' + lines.length + ' line';
+        }, 500);
+      });
+    </script>
   </body>
 </html>

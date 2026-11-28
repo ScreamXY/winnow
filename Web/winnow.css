@@ -15,6 +15,16 @@ html[data-winnow-hide-reels][data-winnow-route='reels'] main {
   visibility: hidden !important;
 }
 
+/*
+ * No scroll anchoring in the home feed. Instagram keeps only a few posts in the page and keeps its
+ * place itself (with padding) when it removes and adds posts. When Winnow hid a post that Instagram
+ * added again, the browser's anchoring moved the page as well, and the feed jumped by whole posts.
+ */
+html[data-winnow-route='home'],
+html[data-winnow-route='home'] body {
+  overflow-anchor: none !important;
+}
+
 /* Room for the stories tray above the list of posts. The app sets the height and shows the tray there. */
 html[data-winnow-route='home'][data-winnow-stories] [data-winnow-feed] {
   margin-top: var(--winnow-stories-space, 0px) !important;
@@ -48,9 +58,21 @@ html[data-winnow-hide-suggestions] [data-winnow-hidden='suggestion'] {
   display: none !important;
 }
 
-/* Posts the person scrolled past before this page load (see "seen posts" in winnow.js). */
-html[data-winnow-hide-seen][data-winnow-route='home'] [data-winnow-hidden='seen'] {
-  display: none !important;
+/* The line above the first post the person scrolled past before this page load ("seen posts" in
+   winnow.js). It is part of the post, so Instagram measures the post with it. */
+html[data-winnow-mark-seen][data-winnow-route='home'] [data-winnow-seen-line]::before {
+  /* The text is SEEN_LINE_LABEL in winnow.js, with the other labels. */
+  content: var(--winnow-seen-label, '');
+  display: block;
+  margin: 0 0 8px;
+  padding: 10px 16px;
+  border-top: 1px solid rgb(142 142 142 / 40%);
+  text-align: center;
+  font:
+    600 13px/18px -apple-system,
+    system-ui,
+    sans-serif;
+  color: rgb(142, 142, 142);
 }
 
 /* Sponsored posts. */

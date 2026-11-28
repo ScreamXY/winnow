@@ -17,8 +17,11 @@ enum StoriesPolicy {
         isFeed(mainPage) && isLoggedIn(cookies: cookies)
     }
 
+    /// Two-factor and challenge pages, which check a login.
+    private static let loginCheckPathPrefixes = ["/challenge/", "/auth_platform/"]
+
     /// Login, logout, two-factor and challenge pages. The strip unloads on them.
-    private static let accountPathPrefixes = ["/accounts/", "/challenge/", "/auth_platform/"]
+    private static let accountPathPrefixes = ["/accounts/"] + loginCheckPathPrefixes
 
     /// Whether the strip may keep the page it already loaded while the main web view shows
     /// `mainPage`. Away from the feed the tray is hidden but kept, so it is ready on the way back.
@@ -34,6 +37,23 @@ enum StoriesPolicy {
             return false
         }
         return !accountPathPrefixes.contains { path.hasPrefix($0) }
+    }
+
+    /// Pages that log in or out, or check a login. Unlike `mayKeep`, settings and activity pages
+    /// under `/accounts/` do not count.
+    private static let sessionPathPrefixes =
+        [
+            "/accounts/login", "/accounts/logout", "/accounts/onetap", "/accounts/signup", "/accounts/emailsignup",
+            "/accounts/password/reset", "/accounts/suspended",
+        ] + loginCheckPathPrefixes
+
+    /// True for a page that logs in or out, or checks a login (two-factor, challenge). A page from
+    /// before such a page belongs to the other login.
+    static func isSessionPage(_ url: URL?) -> Bool {
+        guard let path = instagramPath(url) else {
+            return false
+        }
+        return sessionPathPrefixes.contains { path.hasPrefix($0) }
     }
 
     /// True for Instagram's home feed (`/`, with or without `?variant=…`).

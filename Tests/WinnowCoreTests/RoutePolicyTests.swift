@@ -114,20 +114,38 @@ import Testing
         defer { defaults.removePersistentDomain(forName: suite) }
         #expect(FilterSettings(defaults: defaults) == FilterSettings())
         defaults.set(false, forKey: FilterSettings.Key.hideSponsored)
-        defaults.set(false, forKey: FilterSettings.Key.flickMode)
-        defaults.set(false, forKey: FilterSettings.Key.hideSeen)
+        defaults.set(true, forKey: FilterSettings.Key.flickMode)
+        defaults.set(false, forKey: FilterSettings.Key.markSeen)
         let changed = FilterSettings(defaults: defaults)
         #expect(!changed.hideSponsored)
-        #expect(!changed.flickMode)
-        #expect(!changed.hideSeen)
+        #expect(changed.flickMode)
+        #expect(!changed.markSeen)
         #expect(changed.forceFollowing)
         #expect(changed.showStories)
+    }
+
+    @Test func settingsBundleHasTheSameKeysAndDefaults() throws {
+        // iOS does not register the Settings bundle defaults by itself, so FilterSettings repeats them.
+        let plist = URL(filePath: #filePath).deletingLastPathComponent().appending(
+            path: "../../Resources/Settings.bundle/Root.plist")
+        let root = try #require(NSDictionary(contentsOf: plist) as? [String: Any])
+        let specifiers = try #require(root["PreferenceSpecifiers"] as? [[String: Any]])
+        var bundle: [String: Bool] = [:]
+        for specifier in specifiers {
+            if let key = specifier["Key"] as? String, let value = specifier["DefaultValue"] as? Bool {
+                bundle[key] = value
+            }
+        }
+        let code = FilterSettings.registrationDefaults().compactMapValues { $0 as? Bool }
+        #expect(bundle == code)
+        // Off by default: the feed scrolls like Instagram's own.
+        #expect(code[FilterSettings.Key.flickMode] == false)
     }
 
     @Test func settingsBecomeJavaScript() {
         let literal = FilterSettings().javaScriptLiteral()
         #expect(literal.contains("\"forceFollowing\":true"))
         #expect(literal.contains("\"hideSponsored\":true"))
-        #expect(literal.contains("\"hideSeen\":true"))
+        #expect(literal.contains("\"markSeen\":true"))
     }
 }

@@ -35,30 +35,54 @@ final class WinnowUITests: XCTestCase {
     }
 
     @MainActor
-    func testHidesPostsSeenBeforeThePageLoaded() {
+    func testLineShowsWhereThePostsSeenBeforeStart() {
         let web = launch(["-WinnowSeenPosts", "fixture-post-2,fixture-post-6"])
-        XCTAssertFalse(web.staticTexts["Post 2 by friend_two"].exists)
-        XCTAssertFalse(web.staticTexts["Post 6 by friend_six"].exists)
-        XCTAssertTrue(web.staticTexts["Post 3 by friend_three"].exists)
+        // Seen posts stay; one line sits above the first of them.
+        let post = web.staticTexts["Post 2 by friend_two"]
+        XCTAssertTrue(post.exists)
+        XCTAssertTrue(web.staticTexts["Post 6 by friend_six"].exists)
+        let line = web.staticTexts["Seen before"]
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        XCTAssertEqual(web.staticTexts.matching(identifier: "Seen before").count, 1)
+        XCTAssertLessThanOrEqual(line.frame.maxY, post.frame.minY)
+        XCTAssertGreaterThanOrEqual(line.frame.minY, web.staticTexts["Post 1 by friend_one"].frame.maxY)
+    }
+
+    @MainActor
+    func testPostsAreReadyBeforeThePageDrawsThemAgain() {
+        // Instagram removes posts far above the screen and adds them again on the way back up, and
+        // measures them with a ResizeObserver. A post that was hidden, or got the line, only after it
+        // was measured made the feed jump by whole posts.
+        let web = launch(["-WinnowSeenPosts", "fixture-post-2"])
+        XCTAssertFalse(web.staticTexts["Post 4 by brand_account"].exists)
+        web.buttons["Load posts again"].tap()
+        // Post 4 (sponsored) stays hidden; post 2 (seen before) keeps the line.
+        XCTAssertTrue(web.staticTexts["Ready: 1 hidden, 1 line"].waitForExistence(timeout: 5))
+        XCTAssertFalse(web.staticTexts["Post 4 by brand_account"].exists)
+        XCTAssertTrue(web.staticTexts["Post 2 by friend_two"].exists)
     }
 
     @MainActor
     func testSwitchesInSettingsChangeWhatIsHidden() {
         let web = launch([
             "-hide_sponsored", "NO", "-hide_reels", "NO", "-hide_suggestions", "NO", "-force_following", "NO",
-            "-hide_seen", "NO", "-WinnowSeenPosts", "fixture-post-2",
+            "-mark_seen", "NO", "-WinnowSeenPosts", "fixture-post-2",
         ])
         XCTAssertTrue(web.staticTexts["Post 2 by friend_two"].exists)
         XCTAssertTrue(web.staticTexts["Post 4 by brand_account"].exists)
-        XCTAssertTrue(web.images["Back"].exists)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            // The test page has the title with the back arrow only in the phone's top bar.
+            XCTAssertTrue(web.images["Back"].exists)
+        }
         XCTAssertTrue(web.links["Reels"].exists)
         XCTAssertTrue(web.staticTexts["Suggested for you"].exists)
+        XCTAssertFalse(web.staticTexts["Seen before"].exists)
     }
 
     @MainActor
     func testFlickMovesOnePostAtATime() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "The phone layout has the bars this test measures.")
-        let web = launch()
+        let web = launch(["-flick_mode", "YES"])
         let brand = web.staticTexts["Fixture feed"]
         XCTAssertTrue(brand.exists)
         // The top bar is 56 points high and the title is centred in it.
@@ -80,7 +104,7 @@ final class WinnowUITests: XCTestCase {
     @MainActor
     func testSlowDragSettlesOnNearestPost() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "The phone layout has the bars this test measures.")
-        let web = launch()
+        let web = launch(["-flick_mode", "YES"])
         let barBottom = web.staticTexts["Fixture feed"].frame.midY + 28
         waitForTray()
         web.swipeUp(velocity: .fast)
@@ -92,13 +116,13 @@ final class WinnowUITests: XCTestCase {
     }
 
     @MainActor
-    func testFlickModeCanBeTurnedOff() {
-        let web = launch(["-flick_mode", "NO"])
+    func testScrollsFreelyByDefault() {
+        let web = launch()
         let post = web.staticTexts["Post 2 by friend_two"]
         let before = post.frame.midY
         slowDrag(web, by: 150)
         waitForScrollToStop()
-        // Without flick mode the page stays where the finger stopped.
+        // Flick mode is off by default: the page stays where the finger stopped.
         XCTAssertEqual(before - post.frame.midY, 150, accuracy: 30)
     }
 
@@ -127,7 +151,7 @@ final class WinnowUITests: XCTestCase {
     }
 
     @MainActor
-    func testStoriesTrayScrollsSideways() {
+    func testStoriesTrayScrollsSideways() throws {
         _ = launch()
         let first = XCUIApplication().buttons["Story by tray_one, not seen"]
         XCTAssertTrue(first.waitForExistence(timeout: 20), "The tray did not appear")
@@ -135,8 +159,18 @@ final class WinnowUITests: XCTestCase {
         let last = XCUIApplication().buttons["Story by tray_twelve, seen"]
         XCTAssertFalse(last.isHittable, "The last story should start off screen")
 
+        // Drag along the tray's row by screen position. An element swipe needs the element's own
+        // frame on screen, and after the first swipe the first story is off screen (some simulators
+        // also report the strip's frames as not visible).
+        let app = XCUIApplication()
+        // The strip is the smaller of the two web views; on an iPad it is as wide as the feed column.
+        let strip = try XCTUnwrap(app.webViews.allElementsBoundByIndex.min { $0.frame.height < $1.frame.height })
+        let row = first.frame.midY
+        let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
         for _ in 0..<3 where !last.isHittable {
-            first.swipeLeft(velocity: .fast)
+            let start = origin.withOffset(CGVector(dx: strip.frame.maxX - 24, dy: row))
+            let end = origin.withOffset(CGVector(dx: strip.frame.minX + 24, dy: row))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
             waitForScrollToStop()
         }
         XCTAssertTrue(last.isHittable, "The tray did not scroll sideways")

@@ -14,10 +14,13 @@ struct FilterSettings: Equatable, Sendable, Codable {
     var hideSuggestions = true
     /// Hide sponsored posts. Ads are chosen by the algorithm too.
     var hideSponsored = true
-    /// Hide posts the person scrolled past before the page loaded, so the feed starts with new posts.
-    var hideSeen = true
-    /// Move one post per flick in the home feed.
-    var flickMode = true
+    /// Show a line ("Seen before") above the first post the person scrolled past before the page
+    /// loaded, so they see where the new posts end. Posts are marked, never hidden: behind the new
+    /// posts, hidden ones left the feed empty while Instagram loaded them a page at a time.
+    var markSeen = true
+    /// Move one post per flick in the home feed. Off by default: free scrolling is Instagram's own
+    /// behavior and never stops at a place that moved after the finger lifted.
+    var flickMode = false
     /// Show the stories tray above the Following feed (it loads Instagram's home page in the background).
     var showStories = true
 
@@ -27,7 +30,7 @@ struct FilterSettings: Equatable, Sendable, Codable {
         static let hideExplore = "hide_explore"
         static let hideSuggestions = "hide_suggestions"
         static let hideSponsored = "hide_sponsored"
-        static let hideSeen = "hide_seen"
+        static let markSeen = "mark_seen"
         static let flickMode = "flick_mode"
         static let showStories = "show_stories"
     }
@@ -41,7 +44,7 @@ struct FilterSettings: Equatable, Sendable, Codable {
         hideExplore = defaults.bool(forKey: Key.hideExplore)
         hideSuggestions = defaults.bool(forKey: Key.hideSuggestions)
         hideSponsored = defaults.bool(forKey: Key.hideSponsored)
-        hideSeen = defaults.bool(forKey: Key.hideSeen)
+        markSeen = defaults.bool(forKey: Key.markSeen)
         flickMode = defaults.bool(forKey: Key.flickMode)
         showStories = defaults.bool(forKey: Key.showStories)
     }
@@ -54,7 +57,7 @@ struct FilterSettings: Equatable, Sendable, Codable {
             Key.hideExplore: fallback.hideExplore,
             Key.hideSuggestions: fallback.hideSuggestions,
             Key.hideSponsored: fallback.hideSponsored,
-            Key.hideSeen: fallback.hideSeen,
+            Key.markSeen: fallback.markSeen,
             Key.flickMode: fallback.flickMode,
             Key.showStories: fallback.showStories,
         ]

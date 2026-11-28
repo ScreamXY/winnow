@@ -26,6 +26,9 @@ final class BrowserController: NSObject {
     @ObservationIgnored private var dragStartY: Double?
     /// How often iOS ended the page's process (usually low memory) and the page loaded again.
     @ObservationIgnored private(set) var processTerminations = 0
+    /// The newest history entry that showed a login page. Instagram may give it another address
+    /// later (`history.replaceState`), so the entry itself is kept. See `FeedHistory`.
+    @ObservationIgnored var loginItem: WKBackForwardListItem?
     @ObservationIgnored private var redirectGuard = RedirectGuard()
     @ObservationIgnored private var urlObservation: NSKeyValueObservation?
     @ObservationIgnored private var backgroundObservation: NSKeyValueObservation?
@@ -34,7 +37,7 @@ final class BrowserController: NSObject {
     @ObservationIgnored let log = Logger(subsystem: "com.screamxy.winnow", category: "browser")
     #if DEBUG
         @ObservationIgnored private var probe: DebugProbe?
-        @ObservationIgnored private var flickLog: [[String: Any]] = []
+        @ObservationIgnored var flickLog: [[String: Any]] = []
     #endif
 
     override init() {
@@ -188,6 +191,12 @@ final class BrowserController: NSObject {
         guard let url, url.scheme == "https" || url.scheme == "http" else {
             return
         }
+        if StoriesPolicy.isSessionPage(url) {
+            // A page change without a load (history.pushState) may reach the history a moment later.
+            Task { @MainActor [weak self] in
+                self?.rememberLoginItem()
+            }
+        }
         let decision = RoutePolicy.decide(url, settings: settings, userTappedLink: false)
         if case .redirect(let target) = decision, target != url {
             redirect(to: target)
@@ -223,12 +232,16 @@ final class BrowserController: NSObject {
         webView.callAsyncJavaScript(
             "return window.__winnow ? window.__winnow.layout() : null", arguments: [:], in: nil, in: .defaultClient
         ) { [weak self] result in
-            guard let self, case .success(let value) = result, let json = value as? String else {
-                return
+            if let self, case .success(let value) = result, let json = value as? String {
+                applyLayout(json)
             }
-            layout = try? JSONDecoder().decode(FeedLayout.self, from: Data(json.utf8))
-            placeStories()
         }
+    }
+
+    /// Takes a layout from the page script (`layout()` in `Web/winnow.js`) and places the tray.
+    func applyLayout(_ json: String) {
+        layout = try? JSONDecoder().decode(FeedLayout.self, from: Data(json.utf8))
+        placeStories()
     }
 
     func showDialog(_ alert: UIAlertController) {
@@ -267,6 +280,19 @@ extension BrowserController: WKNavigationDelegate {
             openOutside(target)
         case .block:
             decisionHandler(.cancel)
+        }
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        // The address can change before the history has the new entry; now it has.
+        rememberLoginItem()
+    }
+
+    /// Keeps the current history entry as `loginItem` when it is a login page. Only the entry itself
+    /// counts: when the address changes first, the current entry may still be the page before.
+    private func rememberLoginItem() {
+        if let item = webView.backForwardList.currentItem, StoriesPolicy.isSessionPage(item.url) {
+            loginItem = item
         }
     }
 
@@ -358,43 +384,3 @@ extension BrowserController: UIScrollViewDelegate {
         #endif
     }
 }
-
-#if DEBUG
-    // MARK: - Debug probe state
-
-    extension BrowserController {
-        fileprivate func recordFlick(_ scrollView: UIScrollView, velocity: CGPoint, proposed: CGFloat) {
-            flickLog.append([
-                "offsetY": scrollView.contentOffset.y,
-                "proposedY": proposed,
-                "velocityY": velocity.y,
-                "route": layout?.route ?? "none",
-                "posts": layout?.posts.count ?? -1,
-            ])
-            flickLog = Array(flickLog.suffix(10))
-        }
-
-        fileprivate func debugState() -> [String: Any] {
-            let scrollView = webView.scrollView
-            let insets = scrollView.adjustedContentInset
-            return [
-                "url": webView.url?.absoluteString ?? "",
-                "contentOffsetY": scrollView.contentOffset.y,
-                "contentHeight": scrollView.contentSize.height,
-                "boundsHeight": scrollView.bounds.height,
-                "insetTop": insets.top,
-                "insetBottom": insets.bottom,
-                "zoom": scrollView.zoomScale,
-                "flickMode": settings.flickMode,
-                "layoutRoute": layout?.route ?? "none",
-                "layoutPosts": layout?.posts.prefix(6).map { [$0.top, $0.height] } ?? [],
-                "layoutTopInset": layout?.topInset ?? -1,
-                "layoutBottomInset": layout?.bottomInset ?? -1,
-                "flickLog": flickLog,
-                "processTerminations": processTerminations,
-                "stripProcessTerminations": stories.processTerminations,
-                "storyOpen": stories.isShowingStory,
-            ]
-        }
-    }
-#endif

@@ -2,8 +2,8 @@
 
 Winnow is a personal iPhone and iPad app. It shows instagram.com in a web view and removes the
 algorithmic parts: it opens the Following feed, hides the Reels tab and the reels feed, hides the
-Explore grid and hides suggestions. Reels from followed accounts stay. Flick mode moves one post per
-flick in the home feed.
+Explore grid and hides suggestions. Reels from followed accounts stay. A "Seen before" line shows
+where the new posts end. Flick mode (off by default) moves one post per flick in the home feed.
 
 - Not for the App Store. Install from Xcode on the device, or through internal TestFlight. App Review
   would likely reject a wrapped third-party website (guidelines 4.2 and 5.2.2). Never use
@@ -27,10 +27,20 @@ flick in the home feed.
   story may go from the strip to the main web view. While a reload looks for the tray, keep the
   old room, so the feed does not jump.
 - The Home tab goes back in the history to the feed (`FeedHistory`) and loads the feed only when
-  it is not in the history; a new load starts the feed at the top again.
-- "Hide posts I have seen" (`hideSeen`): posts scrolled past in the home feed are kept as post
-  codes in the page's `localStorage` (`winnow.seenPosts`, 30 days) and hidden from the next page
-  load on. Posts seen since the current load stay visible.
+  it is not in the history; a new load starts the feed at the top again. Never go back past a login
+  or logout page: the feed before it belongs to the other login (it showed the logged-out start
+  page again right after a login).
+- Instagram keeps only a few posts in the page: it removes posts far above the screen, adds them
+  again on the way back up, and keeps its place with padding. So in the home feed: scroll anchoring
+  is off (`overflow-anchor` in `winnow.css`), and a post Winnow hides or marks must get its mark
+  when Instagram adds it (`markAdded`, a mutation observer), never later in the debounced scan. A
+  post drawn at one height and changed later made the feed jump by whole posts, often to the top.
+  `testPostsAreReadyBeforeThePageDrawsThemAgain` checks this with the fixture.
+- Never hide posts the person has seen: Instagram loads the feed a page at a time, and hidden posts
+  left it empty (half a minute) while Instagram loaded them. "Show where I stopped" (`markSeen`):
+  posts scrolled past are kept as post codes in the page's `localStorage` (`winnow.seenPosts`, 30
+  days); from the next page load on, a "Seen before" line sits above the first of them. It is chosen
+  once per page load, so it never moves.
 - The strip loads only after login and only while the main web view shows the feed
   (`StoriesPolicy`). Both web views share one cookie store: a load of Instagram while logged out
   replaces the `csrftoken` cookie, and the login form then fails. Check the login by the name of
@@ -87,7 +97,10 @@ under `build/ci/`. If `xcode-select` points at the Command Line Tools, prefix co
 Filters can only be fully checked against the real instagram.com on a device: connect the device,
 open Safari → Develop → the device → Winnow, and inspect the page. Agents use the Debug-only probe
 instead (`App/DebugProbe.swift`): with Winnow Dev open on the device, `scripts/device-probe.sh
-<device> <script.js> [--snapshot]` runs the script in the page and prints the answer. Probe scripts
+<device> <script.js> [--snapshot]` runs the script in the page and prints the answer. On a simulator,
+write the script straight into `$(xcrun simctl get_app_container <udid> com.screamxy.winnow
+data)/Documents/probe/request.js` (`request-page.js` runs it in Instagram's own script world, for
+example to see which of its scripts moves the page). Probe scripts
 return page structure only (tags, roles, link patterns, sizes), never names, captions or messages.
 Probe output and snapshots stay in `build/` (ignored by git) and are never committed. Report what
 was checked on a device separately from simulator results.

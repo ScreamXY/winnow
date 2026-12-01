@@ -1,0 +1,106 @@
+<!doctype html>
+<!--
+  Hand-written test page for Winnow. It is NOT Instagram markup. It stands in for a message thread:
+  a column as tall as the page, with the messages in a list that scrolls and a text box at the
+  bottom. UI tests check that the keyboard never covers the text box.
+  Debug builds load it with `-WinnowFixture direct`; Release builds do not contain it.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover"
+    />
+    <title>Winnow fixture: messages</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fff;
+        --fg: #111;
+        --line: #ddd;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #000;
+          --fg: #f2f2f2;
+          --line: #333;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          15px/20px -apple-system,
+          system-ui,
+          sans-serif;
+      }
+      .thread {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+      }
+      .thread header {
+        flex: none;
+        height: 56px;
+        padding: 0 12px;
+        display: flex;
+        align-items: center;
+        border-bottom: 1px solid var(--line);
+        font-weight: 700;
+      }
+      .messages {
+        flex: 1;
+        overflow-y: auto;
+        padding: 12px;
+      }
+      .messages p {
+        margin: 0 0 12px;
+      }
+      .composer {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: var(--bg);
+        padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+        border-top: 1px solid var(--line);
+      }
+      .composer .box {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        padding: 11px 16px;
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        line-height: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="thread">
+      <header>Messages with friend_one</header>
+      <div class="messages">
+        <p>Message 1</p>
+        <p>Message 2</p>
+        <p>Message 3</p>
+        <p>Message 4</p>
+        <p>Message 5</p>
+      </div>
+      <div class="composer">
+        <div class="box" contenteditable="true" role="textbox" aria-label="Message"></div>
+      </div>
+    </div>
+  </body>
+</html>

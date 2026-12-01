@@ -58,21 +58,52 @@ html[data-winnow-hide-suggestions] [data-winnow-hidden='suggestion'] {
   display: none !important;
 }
 
-/* The line above the first post the person scrolled past before this page load ("seen posts" in
-   winnow.js). It is part of the post, so Instagram measures the post with it. */
+/*
+ * The card above the first post the person scrolled past before this page load ("seen posts" in
+ * winnow.js): an eye, "Seen before" and "The new posts end here", in Winnow's gold. It is part of the
+ * post, so Instagram measures the post with it. The text is SEEN_LINE_LABEL and SEEN_LINE_DETAIL in
+ * winnow.js, with the other labels.
+ */
 html[data-winnow-mark-seen][data-winnow-route='home'] [data-winnow-seen-line]::before {
-  /* The text is SEEN_LINE_LABEL in winnow.js, with the other labels. */
-  content: var(--winnow-seen-label, '');
+  content: var(--winnow-seen-label, '') '\A' var(--winnow-seen-detail, '');
+  white-space: pre-line;
   display: block;
-  margin: 0 0 8px;
-  padding: 10px 16px;
-  border-top: 1px solid rgb(142 142 142 / 40%);
+  box-sizing: border-box;
+  margin: 12px 12px 16px;
+  padding: 60px 16px 18px;
+  border: 1.5px solid rgb(240 178 67 / 70%);
+  border-radius: 16px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23D98A24' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E")
+      center 16px / 32px 32px no-repeat,
+    rgb(240 178 67 / 14%);
   text-align: center;
   font:
-    600 13px/18px -apple-system,
+    600 16px/22px -apple-system,
     system-ui,
     sans-serif;
-  color: rgb(142, 142, 142);
+  color: inherit;
+}
+
+/* Flick mode: the card fills the screen between Instagram's bars and is a stop of its own, so one
+   flick shows the card and the next one the post. winnow.js sets the height and the flag, once per
+   page load, so turning flick mode on or off never resizes a card on screen. The text is centred
+   with padding, not flex layout: WebKit leaves text in a flex pseudo-element out of VoiceOver. */
+html[data-winnow-mark-seen][data-winnow-route='home'][data-winnow-flick-card]
+  [data-winnow-seen-line]::before {
+  height: var(--winnow-seen-card-height, 70vh);
+  margin: 0;
+  padding: calc((var(--winnow-seen-card-height, 70vh) - 56px) / 2) 24px 0;
+  border-width: 0 0 1.5px;
+  border-radius: 0;
+  background-position:
+    center calc(50% - 64px),
+    0 0;
+  background-size:
+    44px 44px,
+    auto;
+  font-size: 20px;
+  line-height: 28px;
 }
 
 /* Sponsored posts. */

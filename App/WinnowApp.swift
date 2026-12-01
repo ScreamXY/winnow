@@ -20,8 +20,11 @@ struct BrowserScreen: View {
             Color(uiColor: browser.pageBackground).ignoresSafeArea()
             // Instagram's web page does not leave room for the status bar (Safari does that), so
             // the page starts below it. At the bottom, Instagram already adds room for the home bar.
-            WebViewHost(webView: browser.webView)
-                .ignoresSafeArea(edges: .bottom)
+            // The keyboard still shrinks the web view: the page then lays out above it, so a message
+            // box at the bottom sits on the keyboard. Without that, WebKit kept the page as tall as
+            // the screen and scrolled all of it up, and the box ended up partly under the keyboard.
+            WebViewHost(webView: browser.webView, onReady: browser.start)
+                .ignoresSafeArea(.container, edges: .bottom)
             if browser.isLoadingFirstPage {
                 ProgressView()
                     .controlSize(.large)
@@ -30,10 +33,11 @@ struct BrowserScreen: View {
                 LoadErrorView(message: message, retry: browser.retry)
             }
         }
-        .onAppear { browser.start() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 browser.appBecameActive()
+            } else if phase == .background {
+                SeenStore.shared.flush()
             }
         }
     }
@@ -57,11 +61,14 @@ private struct LoadErrorView: View {
 }
 
 private struct WebViewHost: UIViewRepresentable {
-    let webView: WKWebView
+    let webView: PageWebView
+    /// Called once the web view is on screen at its real size.
+    let onReady: () -> Void
 
-    func makeUIView(context: Context) -> WKWebView {
-        webView
+    func makeUIView(context: Context) -> PageWebView {
+        webView.onReady = onReady
+        return webView
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: PageWebView, context: Context) {}
 }

@@ -32,6 +32,10 @@
     },
     boot.config || {},
   );
+  // The "Seen before" card's look (screen-filling in flick mode) is fixed for the page load: a post
+  // that changes height after Instagram measured it makes the feed jump (see `markAdded`). A change
+  // of flick mode in Settings takes effect on the next page load.
+  const flickCard = config.flickMode;
 
   // Exact labels, compared after trimming. Add more languages here when needed.
   const SUGGESTED_LABELS = new Set([
@@ -55,8 +59,10 @@
     'Publicidad',
     'Patrocinado',
   ]);
-  // The line above the first post the person saw before (see "seen posts" below).
+  // The card above the first post the person saw before (see "seen posts" below): a title and a
+  // second line.
   const SEEN_LINE_LABEL = 'Seen before';
+  const SEEN_LINE_DETAIL = 'The new posts end here';
   const LANDMARKS = new Set(['HTML', 'BODY', 'MAIN', 'NAV', 'HEADER', 'FOOTER']);
   // A hidden block must stay small. A bigger block would likely hide real content.
   const MAX_BLOCK_TEXT = 1500;
@@ -120,6 +126,8 @@
     setFlag('data-winnow-hide-suggestions', config.hideSuggestions);
     setFlag('data-winnow-hide-sponsored', config.hideSponsored);
     setFlag('data-winnow-mark-seen', config.markSeen);
+    setFlag('data-winnow-flick-mode', config.flickMode);
+    setFlag('data-winnow-flick-card', flickCard);
     setFlag('data-winnow-force-following', config.forceFollowing);
   };
 
@@ -219,39 +227,48 @@
 
   const textSeen = new WeakMap();
 
-  // Posts the person scrolled past in the home feed. From the next page load on, a line ("Seen
+  // Posts the person scrolled past in the home feed. From the next page load on, a card ("Seen
   // before") sits above the first of them, so the person sees where the new posts end. The posts are
   // not hidden: Instagram loads the feed a page at a time, and behind the new posts a row of hidden
   // posts left the feed empty for half a minute while Instagram loaded them. Only post codes and a
-  // day number are kept, in the page's own storage on the device.
+  // day number are kept: in the page's own storage, and in the app, which shares them with the
+  // person's other devices through iCloud (`SeenStore`) and passes them in as `boot.seen`.
   const SEEN_KEY = 'winnow.seenPosts';
   const SEEN_DAYS = 30;
   const SEEN_MAX = 3000;
   const POST_LINK = /^\/(?:[^/]+\/)?(?:p|reel)\/([A-Za-z0-9_-]+)\/?/;
   const today = () => Math.floor(Date.now() / 86400000);
-  // Read once per page load. Entries older than SEEN_DAYS are dropped here, so they never count.
+  // Read once per page load: the page's own storage and the app's codes, with the later day for a
+  // code in both. Entries older than SEEN_DAYS are dropped here, so they never count.
   const readSeen = () => {
-    try {
-      const value = JSON.parse(localStorage.getItem(SEEN_KEY) || '{}');
+    const oldest = today() - SEEN_DAYS;
+    const seen = {};
+    const add = (value) => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) {
-        return {};
+        return;
       }
-      const oldest = today() - SEEN_DAYS;
-      return Object.fromEntries(
-        Object.entries(value).filter(([, day]) => typeof day === 'number' && day >= oldest),
-      );
+      Object.entries(value).forEach(([code, day]) => {
+        if (typeof day === 'number' && day >= oldest && !(seen[code] >= day)) {
+          seen[code] = day;
+        }
+      });
+    };
+    try {
+      add(JSON.parse(localStorage.getItem(SEEN_KEY) || '{}'));
     } catch (_) {
-      return {};
+      // Storage is blocked or holds something else. The app's codes still count.
     }
+    add(boot.seen);
+    return seen;
   };
   const seenPosts = readSeen();
   const seenBefore = new Set(Object.keys(seenPosts));
   const saveSeen = () => {
     const entries = Object.entries(seenPosts);
     if (entries.length > SEEN_MAX) {
-      // Keep the newest; forget the rest.
+      // Keep the newest; on a tie the smaller code, as the app does (`SeenPosts.pruned`).
       entries
-        .sort((a, b) => b[1] - a[1])
+        .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
         .slice(SEEN_MAX)
         .forEach(([code]) => delete seenPosts[code]);
     }
@@ -287,6 +304,20 @@
   // Why each post that was hidden on this page load was hidden, by post code, so the post is hidden
   // again at once when Instagram adds it again.
   const hiddenPosts = new Map();
+
+  // The card fills the screen between Instagram's bars, so in flick mode it is a stop of its own (see
+  // `postPositions`). Its height is set once, before the first post gets the card: a post that
+  // changes height after Instagram measured it makes the feed jump (see `markAdded`).
+  let seenCardSized = false;
+  const sizeSeenCard = () => {
+    if (seenCardSized) {
+      return;
+    }
+    seenCardSized = true;
+    const insets = chromeInsets();
+    const height = Math.max(240, Math.round(window.innerHeight - insets.top - insets.bottom));
+    document.documentElement.style.setProperty('--winnow-seen-card-height', height + 'px');
+  };
 
   // The first post in the feed on this page load that was seen before; the line sits above it.
   // Instagram adds posts in the order of the feed, so the first one found is the first in the feed.
@@ -328,6 +359,7 @@
       seenLine = code;
     }
     if (code === seenLine && !article.hasAttribute('data-winnow-seen-line')) {
+      sizeSeenCard();
       article.setAttribute('data-winnow-seen-line', '');
     }
   };
@@ -630,6 +662,7 @@
       return;
     }
     const top = topInset();
+    const fresh = {};
     let changed = false;
     topLevelArticles().forEach((article) => {
       if (recorded.has(article) || article.hasAttribute('data-winnow-hidden')) {
@@ -643,11 +676,13 @@
       if (code) {
         recorded.add(article);
         seenPosts[code] = today();
+        fresh[code] = seenPosts[code];
         changed = true;
       }
     });
     if (changed) {
       saveSeen();
+      post({ type: 'seen', posts: fresh });
     }
   };
   let seenTimer = null;
@@ -665,14 +700,36 @@
     { passive: true },
   );
 
-  // Post positions in the page, for flick mode.
+  // The height of the "Seen before" card on a post, with its margins, or 0.
+  const seenCardHeight = (article) => {
+    if (!config.markSeen || !article.hasAttribute('data-winnow-seen-line')) {
+      return 0;
+    }
+    const card = getComputedStyle(article, '::before');
+    return (
+      (parseFloat(card.height) || 0) +
+      (parseFloat(card.marginTop) || 0) +
+      (parseFloat(card.marginBottom) || 0)
+    );
+  };
+
+  // Post positions in the page, for flick mode. In flick mode the "Seen before" card is a stop of
+  // its own, before the post it sits on.
   const postPositions = (articles) => {
     const posts = [];
     if (currentRoute() === 'home') {
       articles.forEach((article) => {
         const rect = article.getBoundingClientRect();
-        if (rect.height > 40) {
-          posts.push({ top: rect.top + window.scrollY, height: rect.height });
+        if (rect.height <= 40) {
+          return;
+        }
+        const top = rect.top + window.scrollY;
+        const card = flickCard ? seenCardHeight(article) : 0;
+        if (card > 40 && card < rect.height - 40) {
+          posts.push({ top, height: card });
+          posts.push({ top: top + card, height: rect.height - card });
+        } else {
+          posts.push({ top, height: rect.height });
         }
       });
     }
@@ -723,6 +780,10 @@
       '--winnow-seen-label',
       JSON.stringify(SEEN_LINE_LABEL),
     );
+    document.documentElement.style.setProperty(
+      '--winnow-seen-detail',
+      JSON.stringify(SEEN_LINE_DETAIL),
+    );
     scan();
     new MutationObserver((records) => {
       markAdded(records);
@@ -733,6 +794,10 @@
     });
     window.addEventListener('popstate', scheduleScan);
     post({ type: 'ready', route: currentRoute() });
+    // Codes that so far are only in the page's storage (from before the app kept them) go to the app.
+    if (Object.keys(seenPosts).length > 0) {
+      post({ type: 'seen', posts: seenPosts });
+    }
   };
 
   if (document.documentElement) {

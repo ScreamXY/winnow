@@ -89,6 +89,8 @@ extension BrowserController {
             }
         } else if type == "home" {
             goHome()
+        } else if type == "seen" {
+            SeenStore.shared.record(SeenPosts(message: message["posts"]))
         }
         log.debug("Page script: \(type, privacy: .public) \(String(describing: message["route"]), privacy: .public)")
     }

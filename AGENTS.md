@@ -38,9 +38,15 @@ where the new posts end. Flick mode (off by default) moves one post per flick in
   `testPostsAreReadyBeforeThePageDrawsThemAgain` checks this with the fixture.
 - Never hide posts the person has seen: Instagram loads the feed a page at a time, and hidden posts
   left it empty (half a minute) while Instagram loaded them. "Show where I stopped" (`markSeen`):
-  posts scrolled past are kept as post codes in the page's `localStorage` (`winnow.seenPosts`, 30
-  days); from the next page load on, a "Seen before" line sits above the first of them. It is chosen
-  once per page load, so it never moves.
+  posts scrolled past are kept as post codes (30 days, 3000 at most) in the page's `localStorage`
+  (`winnow.seenPosts`) and in the app (`SeenStore`: UserDefaults `seen_posts`, shared between the
+  person's devices through iCloud key-value storage, key `seenPosts`). The page reports new codes
+  (`type: 'seen'`); the app passes all codes to the next page load (`__winnowBoot.seen`) and merges
+  copies with `SeenPosts.merge` (every code, later day). From the next page load on, a "Seen before"
+  card sits above the first of them. It is chosen once per page load, so it never moves. In flick
+  mode the card fills the screen between the bars and is a stop of its own (`postPositions`); its
+  height is set once, before the first post gets the card. UI tests seed codes with
+  `-WinnowSeenPosts` and never touch iCloud.
 - The strip loads only after login and only while the main web view shows the feed
   (`StoriesPolicy`). Both web views share one cookie store: a load of Instagram while logged out
   replaces the `csrftoken` cookie, and the login form then fails. Check the login by the name of
@@ -48,9 +54,17 @@ where the new posts end. Flick mode (off by default) moves one post per flick in
 - Never use `devicectl device copy to --remove-existing-content`: it deleted the whole app
   container on 26 November 2026 (login and settings). `scripts/device-probe.sh` copies a folder
   without it.
+- The web view shrinks with the keyboard (`.ignoresSafeArea(.container, …)`, not all regions): the
+  page then lays out above it. When the web view stayed as tall as the screen, WebKit scrolled the
+  whole page up and a message box at the bottom ended up partly under the keyboard on an iPhone.
+  `testKeyboardLeavesTheMessageBoxVisible` checks this with `Fixtures/fixture-direct.html`. SwiftUI
+  must host the web view itself: inside a container view, the page moved up again.
+- The first load starts once the web view is in a window with a size (`PageWebView`). When the
+  app comes to the front, `checkPageIsDrawn` repairs a scroll position past the end and a page laid
+  out for another width (an iPad stayed black after opening until a rotation; not reproduced).
 - `RoutePolicy` decides which pages may load. Keep it in sync with the route names in `winnow.js`.
   Any new redirect needs a unit test and must go through `RedirectGuard`.
-- `Fixtures/fixture-feed.html` is a hand-written test page, not Instagram markup. It is in Debug
+- `Fixtures/fixture-*.html` are hand-written test pages, not Instagram markup. They are in Debug
   builds only (`EXCLUDED_SOURCE_FILE_NAMES` in Release). When a hook in `winnow.js` changes, change
   the fixture and the UI tests with it.
 - Never put Instagram credentials, cookies, screenshots of a real account or other personal data in

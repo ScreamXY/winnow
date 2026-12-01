@@ -25,23 +25,14 @@ enum Fixture {
             return try? String(contentsOf: url, encoding: .utf8)
         }
 
-        /// A script that stores post codes as seen today, in the page script's own format, before the
-        /// page script reads them. UI tests pass the codes with `-WinnowSeenPosts a,b`.
-        static var seenPostsScript: String? {
+        /// Post codes seen today, as if another device had shared them: the app gives them to the page
+        /// script like any other seen posts (`SeenStore`). UI tests pass them with `-WinnowSeenPosts a,b`.
+        static var seenPosts: SeenPosts {
             guard name != nil, let list = UserDefaults.standard.string(forKey: "WinnowSeenPosts") else {
-                return nil
+                return SeenPosts()
             }
-            let codes = list.split(separator: ",").map(String.init)
-            guard let data = try? JSONEncoder().encode(codes), let literal = String(data: data, encoding: .utf8) else {
-                return nil
-            }
-            return """
-                (() => {
-                  const day = Math.floor(Date.now() / 86400000);
-                  const seen = Object.fromEntries(\(literal).map((code) => [code, day]));
-                  localStorage.setItem('winnow.seenPosts', JSON.stringify(seen));
-                })();
-                """
+            let today = SeenPosts.day(of: .now)
+            return SeenPosts(Dictionary(list.split(separator: ",").map { (String($0), today) }) { first, _ in first })
         }
     #endif
 }

@@ -41,9 +41,9 @@ final class WinnowUITests: XCTestCase {
         let post = web.staticTexts["Post 2 by friend_two"]
         XCTAssertTrue(post.exists)
         XCTAssertTrue(web.staticTexts["Post 6 by friend_six"].exists)
-        let line = web.staticTexts["Seen before"]
+        let line = seenCard(in: web)
         XCTAssertTrue(line.waitForExistence(timeout: 5))
-        XCTAssertEqual(web.staticTexts.matching(identifier: "Seen before").count, 1)
+        XCTAssertEqual(web.staticTexts.matching(Self.seenCardLabel).count, 1)
         XCTAssertLessThanOrEqual(line.frame.maxY, post.frame.minY)
         XCTAssertGreaterThanOrEqual(line.frame.minY, web.staticTexts["Post 1 by friend_one"].frame.maxY)
     }
@@ -76,7 +76,7 @@ final class WinnowUITests: XCTestCase {
         }
         XCTAssertTrue(web.links["Reels"].exists)
         XCTAssertTrue(web.staticTexts["Suggested for you"].exists)
-        XCTAssertFalse(web.staticTexts["Seen before"].exists)
+        XCTAssertFalse(seenCard(in: web).exists)
     }
 
     @MainActor
@@ -99,6 +99,32 @@ final class WinnowUITests: XCTestCase {
         assertPost("Post 3 by friend_three", isBelow: barBottom, in: web)
         web.swipeDown(velocity: .fast)
         assertPost("Post 2 by friend_two", isBelow: barBottom, in: web)
+    }
+
+    @MainActor
+    func testFlickStopsOnTheSeenCard() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "The phone layout has the bars this test measures.")
+        let web = launch(["-flick_mode", "YES", "-WinnowSeenPosts", "fixture-post-2"])
+        let barBottom = web.staticTexts["Fixture feed"].frame.midY + 28
+        waitForTray()
+        web.swipeUp(velocity: .fast)
+        assertPost("Post 1 by friend_one", isBelow: barBottom, in: web)
+
+        // The card fills the screen between the bars: one flick shows it, the next one the post.
+        web.swipeUp(velocity: .fast)
+        waitForScrollToStop()
+        let card = seenCard(in: web)
+        XCTAssertTrue(card.exists)
+        XCTAssertGreaterThan(card.frame.minY, barBottom, "The card is under the top bar")
+        XCTAssertGreaterThan(card.frame.minY, web.frame.minY + web.frame.height * 0.25, "The card text is not centred")
+        XCTAssertLessThan(card.frame.maxY, web.frame.minY + web.frame.height * 0.75, "The card text is not centred")
+        XCTAssertFalse(web.staticTexts["Post 1 by friend_one"].isHittable, "Post 1 is still on screen")
+
+        web.swipeUp(velocity: .fast)
+        assertPost("Post 2 by friend_two", isBelow: barBottom, in: web)
+        web.swipeDown(velocity: .fast)
+        waitForScrollToStop()
+        XCTAssertGreaterThan(seenCard(in: web).frame.minY, barBottom, "A flick back does not stop on the card")
     }
 
     @MainActor
@@ -223,6 +249,25 @@ final class WinnowUITests: XCTestCase {
     }
 
     @MainActor
+    func testKeyboardLeavesTheMessageBoxVisible() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-WinnowFixture", "direct"]
+        app.launch()
+        let box = app.webViews.firstMatch.textViews["Message"]
+        XCTAssertTrue(box.waitForExistence(timeout: 20))
+        box.tap()
+        let keyboard = app.keyboards.firstMatch
+        try XCTSkipUnless(keyboard.waitForExistence(timeout: 5), "The simulator shows no software keyboard.")
+        // Wait for the keyboard and the page to settle after the keyboard animation.
+        XCTAssertTrue(wait { keyboard.isHittable })
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertLessThanOrEqual(box.frame.maxY, keyboard.frame.minY + 1, "The keyboard covers the message box")
+        // The page fits above the keyboard: the title stays on screen and the box sits on the keyboard.
+        let title = app.webViews.firstMatch.staticTexts["Messages with friend_one"]
+        XCTAssertGreaterThanOrEqual(title.frame.minY, app.windows.firstMatch.frame.minY, "The page moved up")
+    }
+
+    @MainActor
     private func assertPost(
         _ title: String, isBelow barBottom: CGFloat, in web: XCUIElement, line: UInt = #line
     ) {
@@ -232,6 +277,14 @@ final class WinnowUITests: XCTestCase {
         // The post header is 48 points high; its title is centred in it.
         let headerTop = post.frame.midY - 24
         XCTAssertEqual(headerTop, barBottom, accuracy: 12, "\(title) is not at the top", line: line)
+    }
+
+    /// The "Seen before" card: its text is the title and a second line.
+    private static var seenCardLabel: NSPredicate { NSPredicate(format: "label BEGINSWITH 'Seen before'") }
+
+    @MainActor
+    private func seenCard(in web: XCUIElement) -> XCUIElement {
+        web.staticTexts.matching(Self.seenCardLabel).firstMatch
     }
 
     private func waitForScrollToStop() {

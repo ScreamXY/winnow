@@ -15,7 +15,7 @@ final class BrowserController: NSObject {
     /// The page's background color, for the strip behind the status bar.
     private(set) var pageBackground = UIColor.systemBackground
 
-    @ObservationIgnored let webView: WKWebView
+    @ObservationIgnored let webView: PageWebView
     @ObservationIgnored private(set) var settings: FilterSettings
     @ObservationIgnored var layout: FeedLayout?
     @ObservationIgnored let stories: StoriesStrip
@@ -32,6 +32,10 @@ final class BrowserController: NSObject {
     @ObservationIgnored private var redirectGuard = RedirectGuard()
     @ObservationIgnored private var urlObservation: NSKeyValueObservation?
     @ObservationIgnored private var backgroundObservation: NSKeyValueObservation?
+    @ObservationIgnored private var seenObserver: NSObjectProtocol?
+    /// The seen posts changed since the page script was installed; it is installed again before the
+    /// next page load, not at each change (the page reports codes about once a second while scrolling).
+    @ObservationIgnored private var pageScriptIsStale = false
     @ObservationIgnored private var hasStarted = false
     @ObservationIgnored private let refreshControl = UIRefreshControl()
     @ObservationIgnored let log = Logger(subsystem: "com.screamxy.winnow", category: "browser")
@@ -49,7 +53,7 @@ final class BrowserController: NSObject {
         configuration.applicationNameForUserAgent = UserAgent.applicationName(
             isPad: UIDevice.current.userInterfaceIdiom == .pad,
             systemVersion: UIDevice.current.systemVersion)
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        webView = PageWebView(frame: .zero, configuration: configuration)
         stories = StoriesStrip(
             applicationName: configuration.applicationNameForUserAgent, dataStore: configuration.websiteDataStore)
         super.init()
@@ -58,6 +62,15 @@ final class BrowserController: NSObject {
         let content = configuration.userContentController
         content.add(ScriptMessageProxy(owner: self), contentWorld: .defaultClient, name: "winnow")
         installPageScript()
+        // The page script gets the seen posts at each page load; a change (from this page or another
+        // device) goes into the script for the next load (`decidePolicyFor`).
+        seenObserver = NotificationCenter.default.addObserver(
+            forName: SeenStore.didChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.pageScriptIsStale = true
+            }
+        }
 
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -121,9 +134,11 @@ final class BrowserController: NSObject {
     /// Called when the app comes to the front.
     func appBecameActive() {
         reloadSettings()
+        SeenStore.shared.refresh()
         if storiesEnabled {
             stories.reloadIfOlder(than: 300)
         }
+        checkPageIsDrawn()
     }
 
     /// Reads the Settings app values again.
@@ -145,35 +160,15 @@ final class BrowserController: NSObject {
     // MARK: - Page script
 
     private func installPageScript() {
+        pageScriptIsStale = false
         let content = webView.configuration.userContentController
         content.removeAllUserScripts()
-        guard let script = Self.pageScriptSource(settings: settings) else {
+        guard let script = PageScript.source(settings: settings, seen: SeenStore.shared.seen) else {
             log.error("Page script is missing from the app bundle")
             return
         }
-        #if DEBUG
-            if let seeding = Fixture.seenPostsScript {
-                // In the page script's world and before it: only scripts in one world run in order.
-                content.addUserScript(
-                    WKUserScript(
-                        source: seeding, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
-            }
-        #endif
         content.addUserScript(
             WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
-    }
-
-    private static func pageScriptSource(settings: FilterSettings) -> String? {
-        guard let scriptURL = Bundle.main.url(forResource: "winnow", withExtension: "js"),
-            let styleURL = Bundle.main.url(forResource: "winnow", withExtension: "css"),
-            let script = try? String(contentsOf: scriptURL, encoding: .utf8),
-            let style = try? String(contentsOf: styleURL, encoding: .utf8),
-            let styleData = try? JSONEncoder().encode(style),
-            let styleLiteral = String(data: styleData, encoding: .utf8)
-        else {
-            return nil
-        }
-        return "window.__winnowBoot = { config: \(settings.javaScriptLiteral()), css: \(styleLiteral) };\n" + script
     }
 
     /// The color behind the status bar: the page's, or black while a story covers the page.
@@ -264,6 +259,9 @@ extension BrowserController: WKNavigationDelegate {
             // Frames inside a page (login checks, embeds) load normally. New windows go to the UI delegate.
             decisionHandler(.allow)
             return
+        }
+        if pageScriptIsStale {
+            installPageScript()
         }
         let tapped = navigationAction.navigationType == .linkActivated
         switch RoutePolicy.decide(url, settings: settings, userTappedLink: tapped) {

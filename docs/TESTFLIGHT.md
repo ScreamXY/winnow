@@ -18,6 +18,13 @@ Done:
   holder).
 - A local Release archive (`xcodebuild … archive -allowProvisioningUpdates`) works.
 
+Added on 1 December 2026 (not yet signed or checked): the entitlement
+`com.apple.developer.ubiquity-kvstore-identifier` (iCloud key-value storage, for the seen posts that
+the devices share). Automatic signing adds the iCloud capability to the App ID at the next device
+run or archive with `-allowProvisioningUpdates`. If Xcode or Xcode Cloud reports a provisioning
+profile without the entitlement, turn on **iCloud** (key-value storage only, no container) for the
+App ID in the developer portal and run again.
+
 Not done:
 
 - No build is uploaded yet. The upload from this Mac failed because Xcode had no valid App Store

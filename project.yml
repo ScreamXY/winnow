@@ -23,6 +23,11 @@ targets:
         buildPhase: resources
       - path: Fixtures
         buildPhase: resources
+    entitlements:
+      path: App/Winnow.entitlements
+      properties:
+        # iCloud key-value storage: shares the seen posts between the person's devices (SeenStore).
+        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.screamxy.winnow

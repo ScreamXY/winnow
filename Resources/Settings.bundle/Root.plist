@@ -10,7 +10,7 @@
 			<key>Title</key>
 			<string>Feed</string>
 			<key>FooterText</key>
-			<string>A line (&quot;Seen before&quot;) shows where the new posts end: it sits above the first post you scrolled past before. Flick mode moves one post per flick in the home feed; long posts still scroll. The stories tray comes from Instagram&apos;s home page, which loads in the background.</string>
+			<string>A card (&quot;Seen before&quot;) shows where the new posts end: it sits above the first post you scrolled past before, on this or your other devices (shared through iCloud). Flick mode moves one post per flick in the home feed; long posts still scroll. The stories tray comes from Instagram&apos;s home page, which loads in the background.</string>
 		</dict>
 		<dict>
 			<key>Type</key>

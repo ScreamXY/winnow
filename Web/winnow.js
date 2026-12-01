@@ -126,7 +126,6 @@
     setFlag('data-winnow-hide-suggestions', config.hideSuggestions);
     setFlag('data-winnow-hide-sponsored', config.hideSponsored);
     setFlag('data-winnow-mark-seen', config.markSeen);
-    setFlag('data-winnow-flick-mode', config.flickMode);
     setFlag('data-winnow-flick-card', flickCard);
     setFlag('data-winnow-force-following', config.forceFollowing);
   };
@@ -306,8 +305,7 @@
   const hiddenPosts = new Map();
 
   // The card fills the screen between Instagram's bars, so in flick mode it is a stop of its own (see
-  // `postPositions`). Its height is set once, before the first post gets the card: a post that
-  // changes height after Instagram measured it makes the feed jump (see `markAdded`).
+  // `postPositions`). Its height is set once, before the first post gets the card (see `flickCard`).
   let seenCardSized = false;
   const sizeSeenCard = () => {
     if (seenCardSized) {
@@ -794,9 +792,13 @@
     });
     window.addEventListener('popstate', scheduleScan);
     post({ type: 'ready', route: currentRoute() });
-    // Codes that so far are only in the page's storage (from before the app kept them) go to the app.
-    if (Object.keys(seenPosts).length > 0) {
-      post({ type: 'seen', posts: seenPosts });
+    // Codes the app's copy lacks (from before the app kept them, or not reported yet) go to the app.
+    const appSeen = boot.seen || {};
+    const missing = Object.fromEntries(
+      Object.entries(seenPosts).filter(([code, day]) => !(appSeen[code] >= day)),
+    );
+    if (Object.keys(missing).length > 0) {
+      post({ type: 'seen', posts: missing });
     }
   };
 

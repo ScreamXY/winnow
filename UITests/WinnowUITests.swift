@@ -8,12 +8,18 @@ final class WinnowUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch(_ arguments: [String] = []) -> XCUIElement {
+    private func launchApp(fixture: String, _ arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         // `-key value` arguments override UserDefaults, so tests can set the Settings switches.
-        app.launchArguments = ["-WinnowFixture", "feed"] + arguments
+        app.launchArguments = ["-WinnowFixture", fixture] + arguments
         app.launch()
-        let web = app.webViews.firstMatch
+        return app
+    }
+
+    /// Launches the feed fixture and waits for its first post.
+    @MainActor
+    private func launch(_ arguments: [String] = []) -> XCUIElement {
+        let web = launchApp(fixture: "feed", arguments).webViews.firstMatch
         XCTAssertTrue(web.staticTexts["Post 1 by friend_one"].waitForExistence(timeout: 20))
         return web
     }
@@ -250,9 +256,7 @@ final class WinnowUITests: XCTestCase {
 
     @MainActor
     func testKeyboardLeavesTheMessageBoxVisible() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-WinnowFixture", "direct"]
-        app.launch()
+        let app = launchApp(fixture: "direct")
         let box = app.webViews.firstMatch.textViews["Message"]
         XCTAssertTrue(box.waitForExistence(timeout: 20))
         box.tap()

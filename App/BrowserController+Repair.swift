@@ -18,8 +18,7 @@ extension BrowserController {
         else {
             return
         }
-        let insets = scrollView.adjustedContentInset
-        let maxY = max(-insets.top, scrollView.contentSize.height - scrollView.bounds.height + insets.bottom)
+        let maxY = scrollView.maxOffsetY
         if scrollView.contentOffset.y > maxY + 1, !scrollView.isDragging, !scrollView.isDecelerating {
             log.notice("The page was scrolled past its end; moved back")
             scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: maxY), animated: false)
@@ -58,6 +57,14 @@ extension BrowserController {
                 webView.frame = frame
             }
         }
+    }
+}
+
+extension UIScrollView {
+    /// The furthest the content can scroll down.
+    var maxOffsetY: CGFloat {
+        let insets = adjustedContentInset
+        return max(-insets.top, contentSize.height - bounds.height + insets.bottom)
     }
 }
 

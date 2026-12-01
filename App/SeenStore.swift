@@ -7,8 +7,8 @@ import OSLog
 /// own iCloud.
 ///
 /// The page script reports new codes (`record`); the app gives the page all codes at the next page
-/// load (`window.__winnowBoot.seen`). A change from another device posts `didChange`, and the next
-/// page load uses it; the card on a page that is already open never moves.
+/// load (`window.__winnowBoot.seen`). Each change (from the page or another device) raises `revision`,
+/// and the next page load uses it; the card on a page that is already open never moves.
 ///
 /// iCloud keeps one value per key and the last write wins, so each write first merges what iCloud
 /// has (`SeenPosts.merge` gives the same result in any order). Without iCloud (signed out, or UI
@@ -19,8 +19,8 @@ final class SeenStore {
     /// never touches iCloud.
     static let shared = SeenStore(persists: Fixture.name == nil)
 
-    /// Posted on the main queue when codes came from the page or from another device.
-    static let didChange = Notification.Name("WinnowSeenPostsChanged")
+    /// Raised when codes came from the page or from another device.
+    private(set) var revision = 0
 
     private(set) var seen = SeenPosts()
 
@@ -90,7 +90,7 @@ final class SeenStore {
         guard let cloud else {
             return
         }
-        let remote = cloud.data(forKey: Self.cloudKey).map(SeenPosts.init(json:)) ?? SeenPosts()
+        let remote = remote(in: cloud)
         add(remote)
         if seen != remote.pruned(today: Self.today) {
             schedulePush()
@@ -103,8 +103,12 @@ final class SeenStore {
             return false
         }
         defaults?.set(seen.json(), forKey: Self.localKey)
-        NotificationCenter.default.post(name: Self.didChange, object: self)
+        revision += 1
         return true
+    }
+
+    private func remote(in cloud: NSUbiquitousKeyValueStore) -> SeenPosts {
+        cloud.data(forKey: Self.cloudKey).map(SeenPosts.init(json:)) ?? SeenPosts()
     }
 
     private func schedulePush() {
@@ -126,7 +130,7 @@ final class SeenStore {
             return
         }
         // Another device may have written since the last pull.
-        add(cloud.data(forKey: Self.cloudKey).map(SeenPosts.init(json:)) ?? SeenPosts())
+        add(remote(in: cloud))
         cloud.set(seen.json(), forKey: Self.cloudKey)
         log.debug("Shared \(self.seen.days.count, privacy: .public) seen posts with iCloud")
     }

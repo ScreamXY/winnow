@@ -86,8 +86,8 @@ html[data-winnow-mark-seen][data-winnow-route='home'] [data-winnow-seen-line]::b
 }
 
 /* Flick mode: the card fills the screen between Instagram's bars and is a stop of its own, so one
-   flick shows the card and the next one the post. winnow.js sets the height and the flag, once per
-   page load, so turning flick mode on or off never resizes a card on screen. The text is centred
+   flick shows the card and the next one the post. winnow.js sets the height and the flag once per
+   page load (`flickCard`). The text is centred
    with padding, not flex layout: WebKit leaves text in a flex pseudo-element out of VoiceOver. */
 html[data-winnow-mark-seen][data-winnow-route='home'][data-winnow-flick-card]
   [data-winnow-seen-line]::before {

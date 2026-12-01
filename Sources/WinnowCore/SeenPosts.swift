@@ -84,11 +84,7 @@ struct SeenPosts: Equatable, Sendable {
     /// Reads `json()`. Entries that are not a code and a whole day number are dropped; anything that
     /// is not such an object gives an empty set.
     init(json data: Data) {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            self.init()
-            return
-        }
-        self.init(Self.days(from: object))
+        self.init(message: try? JSONSerialization.jsonObject(with: data))
     }
 
     /// The entries of a message from the page script (`{"<code>": <day>, …}`).

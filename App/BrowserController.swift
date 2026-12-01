@@ -32,10 +32,9 @@ final class BrowserController: NSObject {
     @ObservationIgnored private var redirectGuard = RedirectGuard()
     @ObservationIgnored private var urlObservation: NSKeyValueObservation?
     @ObservationIgnored private var backgroundObservation: NSKeyValueObservation?
-    @ObservationIgnored private var seenObserver: NSObjectProtocol?
-    /// The seen posts changed since the page script was installed; it is installed again before the
-    /// next page load, not at each change (the page reports codes about once a second while scrolling).
-    @ObservationIgnored private var pageScriptIsStale = false
+    /// The `SeenStore` revision in the installed page script. A newer one is installed before the next
+    /// page load, not at each change (the page reports codes about once a second while scrolling).
+    @ObservationIgnored private var installedSeenRevision = 0
     @ObservationIgnored private var hasStarted = false
     @ObservationIgnored private let refreshControl = UIRefreshControl()
     @ObservationIgnored let log = Logger(subsystem: "com.screamxy.winnow", category: "browser")
@@ -62,15 +61,6 @@ final class BrowserController: NSObject {
         let content = configuration.userContentController
         content.add(ScriptMessageProxy(owner: self), contentWorld: .defaultClient, name: "winnow")
         installPageScript()
-        // The page script gets the seen posts at each page load; a change (from this page or another
-        // device) goes into the script for the next load (`decidePolicyFor`).
-        seenObserver = NotificationCenter.default.addObserver(
-            forName: SeenStore.didChange, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.pageScriptIsStale = true
-            }
-        }
 
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -160,7 +150,7 @@ final class BrowserController: NSObject {
     // MARK: - Page script
 
     private func installPageScript() {
-        pageScriptIsStale = false
+        installedSeenRevision = SeenStore.shared.revision
         let content = webView.configuration.userContentController
         content.removeAllUserScripts()
         guard let script = PageScript.source(settings: settings, seen: SeenStore.shared.seen) else {
@@ -260,7 +250,7 @@ extension BrowserController: WKNavigationDelegate {
             decisionHandler(.allow)
             return
         }
-        if pageScriptIsStale {
+        if SeenStore.shared.revision != installedSeenRevision {
             installPageScript()
         }
         let tapped = navigationAction.navigationType == .linkActivated
@@ -375,8 +365,7 @@ extension BrowserController: UIScrollViewDelegate {
         else {
             return
         }
-        let maxOffset = max(-insets.top, scrollView.contentSize.height - scrollView.bounds.height + insets.bottom)
-        targetContentOffset.pointee.y = min(max(target * zoom - insets.top, -insets.top), maxOffset)
+        targetContentOffset.pointee.y = min(max(target * zoom - insets.top, -insets.top), scrollView.maxOffsetY)
         #if DEBUG
             flickLog[flickLog.count - 1]["target"] = targetContentOffset.pointee.y
         #endif

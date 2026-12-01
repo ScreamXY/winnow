@@ -3,7 +3,7 @@
 Winnow ships only to the internal TestFlight group, never to the App Store. A push to `main` starts
 the Xcode Cloud workflow, which archives the `Winnow` scheme and sends the build to TestFlight.
 
-## Status (26 November 2026)
+## Status (1 December 2026)
 
 Done:
 
@@ -17,22 +17,29 @@ Done:
 - TestFlight: internal group **Internal** with automatic distribution and one tester (the account
   holder).
 - A local Release archive (`xcodebuild … archive -allowProvisioningUpdates`) works.
+- Xcode Cloud: the workflow is in place (1 December 2026). A push to `main` archives the `Winnow`
+  scheme and delivers the build to **Internal**.
 
-Added on 1 December 2026 (not yet signed or checked): the entitlement
+Added on 1 December 2026 (not yet checked in a signed build): the entitlement
 `com.apple.developer.ubiquity-kvstore-identifier` (iCloud key-value storage, for the seen posts that
 the devices share). Automatic signing adds the iCloud capability to the App ID at the next device
 run or archive with `-allowProvisioningUpdates`. If Xcode or Xcode Cloud reports a provisioning
 profile without the entitlement, turn on **iCloud** (key-value storage only, no container) for the
 App ID in the developer portal and run again.
 
-Not done:
+Not confirmed yet:
 
-- No build is uploaded yet. The upload from this Mac failed because Xcode had no valid App Store
-  Connect login for the team ("App Store Connect access for QC8483T34B is required").
-- No Xcode Cloud workflow yet. App Store Connect on the web cannot create a new Xcode Cloud
-  product; only Xcode can.
+- A build from Xcode Cloud in TestFlight, installed on an iPhone and an iPad.
+- The iCloud entitlement in the Xcode Cloud signing (see above).
+- A manual upload from this Mac failed earlier because Xcode had no valid App Store Connect login
+  for the team ("App Store Connect access for QC8483T34B is required"). Xcode Cloud does not need
+  it.
 
-## Create the Xcode Cloud workflow (in Xcode, about 5 minutes)
+## The Xcode Cloud workflow
+
+Created in Xcode on 1 December 2026. App Store Connect on the web cannot create a new Xcode Cloud
+product; only Xcode can. These are the settings the workflow should have; check them in Xcode
+(**Integrate → Manage Workflows…**), and follow the steps again if it ever has to be created anew.
 
 1. In Xcode, open **Settings → Accounts** and check that your Apple Account is signed in.
 2. Open `Winnow.xcodeproj` and choose **Integrate → Create Workflow…**. Select the **Winnow**

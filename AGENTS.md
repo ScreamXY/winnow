@@ -14,6 +14,8 @@ where the new posts end. Flick mode (off by default) moves one post per flick in
 - `Web/winnow.js` and `Web/winnow.css` do the hiding inside the page. The script runs in its own
   content world. Prefer link targets (`href`) and page structure over class names or visible text.
   Mark nodes with `data-winnow-hidden="<reason>"` and hide them with CSS; never remove nodes.
+  A block hidden around a suggestion must never hold posts: on a first load Instagram draws the
+  "Suggested for you" column before any post, and the iPad feed stayed blank (`showPostsIn`).
   Keep language-dependent labels in the lists at the top of the script.
 - Instagram's Following page has no stories tray. `StoriesStrip` loads the home page in a second,
   small web view and `Web/stories.js` shows only the tray; the main page makes room above the list

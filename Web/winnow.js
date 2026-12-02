@@ -159,15 +159,22 @@
     return item;
   };
 
+  const isMain = (element) => element.tagName === 'MAIN' || element.getAttribute('role') === 'main';
+
   // The smallest useful block around an element: grow while the parent holds no posts,
-  // is not a page landmark, and has little text.
+  // is not a page landmark, and has little text. In the home feed the block also stays below the
+  // direct children of <main>: on an iPad, one of them holds both the column of posts and the
+  // "Suggested for you" column, so the feed's title and loading state (or an empty feed) stay
+  // visible before any post arrives. See `showPostsIn` for a block that grew around posts anyway.
   const blockOf = (element) => {
+    const home = currentRoute() === 'home';
     let block = element;
     while (block.parentElement) {
       const parent = block.parentElement;
       if (
         LANDMARKS.has(parent.tagName) ||
-        parent.getAttribute('role') === 'main' ||
+        isMain(parent) ||
+        (home && parent.parentElement && isMain(parent.parentElement)) ||
         parent.getAttribute('role') === 'dialog' ||
         parent.querySelector('article') ||
         (parent.textContent || '').length > MAX_BLOCK_TEXT
@@ -186,6 +193,43 @@
     if (block) {
       mark(block, 'suggestion');
     }
+  };
+
+  // Suggested accounts, and suggestion headings outside posts (for example in the activity list).
+  // No headings in messages: a chat message may contain the same words.
+  const hideSuggestions = (root) => {
+    root.querySelectorAll(PEOPLE_LINK).forEach(hideSuggestedPeople);
+    if (currentRoute() === 'direct') {
+      return;
+    }
+    root.querySelectorAll('h2, h3, h4, span, div[role="heading"]').forEach((heading) => {
+      if (heading.children.length > 0 || heading.closest('article, [data-winnow-hidden]')) {
+        return;
+      }
+      if (!SUGGESTED_LABELS.has((heading.textContent || '').trim())) {
+        return;
+      }
+      const block = blockOf(heading);
+      if (block) {
+        mark(block, 'suggestion');
+      }
+    });
+  };
+
+  // A block hidden around suggestions must never hold a post. A block is chosen while the page holds
+  // no posts yet (Instagram draws the suggestions before the feed has loaded), so it can grow around
+  // the place where the posts arrive later; on an iPad the whole feed stayed blank. When a post shows
+  // up inside such blocks, they are shown again. Returns the outermost one, or null; the caller hides
+  // the suggestions in it again (`hideSuggestions`), in smaller blocks that now stop at the posts.
+  const SUGGESTION_BLOCK = '[data-winnow-hidden="suggestion"]';
+  const showPostsIn = (post) => {
+    let outermost = null;
+    for (let up = post.parentElement?.closest(SUGGESTION_BLOCK); up; ) {
+      up.removeAttribute('data-winnow-hidden');
+      outermost = up;
+      up = up.parentElement?.closest(SUGGESTION_BLOCK);
+    }
+    return outermost;
   };
 
   // The first photo or video of a post: a picture at least half as wide as the post. The author's
@@ -422,7 +466,13 @@
         }
       }
     }
-    posts.forEach(classifyPost);
+    posts.forEach((post) => {
+      const shown = showPostsIn(post);
+      if (shown) {
+        hideSuggestions(shown);
+      }
+      classifyPost(post);
+    });
   };
 
   const scan = () => {
@@ -433,31 +483,13 @@
       .querySelectorAll('a[href="/reels/"]')
       .forEach((link) => mark(navItemOf(link), 'reels'));
 
-    document.querySelectorAll(PEOPLE_LINK).forEach(hideSuggestedPeople);
+    const articles = topLevelArticles();
+    articles.forEach(showPostsIn);
+    hideSuggestions(document);
 
     // Most posts are classified as they arrive (`markAdded`); this catches a post whose header or
     // link to itself came later.
-    const articles = topLevelArticles();
     articles.forEach(classifyPost);
-
-    // Suggestion headings outside posts, for example in the activity list.
-    // Not in messages: a chat message may contain the same words.
-    const headings =
-      currentRoute() === 'direct'
-        ? []
-        : document.querySelectorAll('h2, h3, h4, span, div[role="heading"]');
-    headings.forEach((heading) => {
-      if (heading.children.length > 0 || heading.closest('article, [data-winnow-hidden]')) {
-        return;
-      }
-      if (!SUGGESTED_LABELS.has((heading.textContent || '').trim())) {
-        return;
-      }
-      const block = blockOf(heading);
-      if (block) {
-        mark(block, 'suggestion');
-      }
-    });
 
     // Stop sound from the reels feed while the app leaves it.
     if (config.hideReels && currentRoute() === 'reels') {

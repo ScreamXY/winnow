@@ -32,6 +32,9 @@ final class WinnowUITests: XCTestCase {
         XCTAssertFalse(web.links["Reels"].exists)
         XCTAssertFalse(web.staticTexts["Suggested for you"].exists)
         XCTAssertFalse(web.links["See all"].exists)
+        // The "Suggested for you" column is in the page before the posts load, in one box with the
+        // column of posts. Winnow hid that whole box, and the feed stayed blank on an iPad.
+        XCTAssertTrue(web.staticTexts["Post 7 by friend_seven"].exists)
         XCTAssertFalse(web.links["Open app"].exists)
         // The back arrow in the title leads to the "For you" feed, which Winnow never shows.
         XCTAssertFalse(web.images["Back"].exists)

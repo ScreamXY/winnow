@@ -6,6 +6,10 @@
   dialog (role="dialog", aria-modal), the "Suggested for you" and "Sponsored" labels in post
   headers (and the same words in a caption, which must not hide the post), and a link to each post
   around its time (/p/<code>/), which marks posts as seen.
+  As on instagram.com, the posts arrive a moment after the page, and on a wide screen a "Suggested
+  for you" column sits next to them, in the same box as the column of posts below <main>. It is in
+  the page from the start: on an iPad, Winnow once hid that whole box, posts included, because it
+  held no posts yet.
   The "Load posts again" tool at the bottom is for the tests only: it puts every post back into the
   page as a new element, as Instagram does on the way back up the feed, and reports whether Winnow
   hid a post or added the "Seen before" line only after it was measured. Instagram's list measures
@@ -141,6 +145,9 @@
         padding: 16px 12px;
         border-bottom: 1px solid var(--line);
       }
+      .people {
+        display: none;
+      }
       .more {
         margin-left: auto;
         border: 0;
@@ -205,6 +212,17 @@
           margin-left: max(240px, calc(50% - 235px));
         }
       }
+      @media (min-width: 1100px) {
+        .people {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          position: fixed;
+          top: 24px;
+          right: 24px;
+          width: 220px;
+        }
+      }
     </style>
   </head>
   <body>
@@ -232,100 +250,110 @@
     </div>
 
     <main>
-      <div class="feed">
-        <article>
-          <header>
-            <span>Post 1 by friend_one</span>
-            <button
-              type="button"
-              class="more"
-              aria-label="More options"
-              onclick="
-                document.body.append(
-                  document.getElementById('post-options-template').content.cloneNode(true),
-                )
-              "
-            >
-              …
-            </button>
-          </header>
-          <div class="media" style="background: #4a7c8c"></div>
-          <div class="actions">
-            ♡ 💬 <a href="/p/fixture-post-1/"><time>1h</time></a>
-          </div>
-          <p class="caption">First post from someone I follow.</p>
-        </article>
-
-        <article>
-          <header><span>Post 2 by friend_two</span></header>
-          <div class="media" style="background: #8c6a4a"></div>
-          <div class="actions">
-            ♡ 💬 <a href="/p/fixture-post-2/"><time>2h</time></a>
-          </div>
-          <p class="caption">Second post.</p>
-        </article>
-
-        <div class="suggested">
-          <div>
-            <h4>Suggested for you</h4>
-            <a href="/explore/people/">See all</a>
-          </div>
-          <div>stranger_one · Follow</div>
-          <div>stranger_two · Follow</div>
+      <div class="page">
+        <div class="feed"></div>
+        <div class="people">
+          <h4>Suggested for you</h4>
+          <a href="/explore/people/">See all</a>
+          <div>stranger_three · Follow</div>
         </div>
-
-        <article>
-          <header><span>Post 3 by friend_three</span></header>
-          <div class="media" style="background: #5a8c4a"></div>
-          <div class="actions">
-            ♡ 💬 <a href="/p/fixture-post-3/"><time>3h</time></a>
-          </div>
-          <!-- A followed account's caption may start with the ad label, and a comment may be exactly
-               the label. Only the post header counts, so this post stays. -->
-          <p class="caption">Anzeige<br />Third post.</p>
-          <p class="caption">Sponsored</p>
-        </article>
-
-        <article>
-          <header>
-            <span>Post 4 by brand_account</span>
-            <span>Sponsored</span>
-          </header>
-          <div class="media" style="background: #8c4a7a"></div>
-          <div class="actions">
-            ♡ 💬 <a href="/p/fixture-post-4/"><time>4h</time></a>
-          </div>
-          <p class="caption">An ad.</p>
-        </article>
-
-        <article>
-          <header><span>Post 5 by friend_five</span></header>
-          <div class="media tall" style="background: #4a5a8c"></div>
-          <div class="actions">
-            ♡ 💬 <a href="/p/fixture-post-5/"><time>5h</time></a>
-          </div>
-          <p class="caption">A tall post, taller than the screen.</p>
-        </article>
-
-        <article>
-          <header><span>Post 6 by friend_six</span></header>
-          <div class="media" style="background: #8c8a4a"></div>
-          <div class="actions">
-            ♡ 💬 <a href="/p/fixture-post-6/"><time>6h</time></a>
-          </div>
-          <p class="caption">Sixth post.</p>
-        </article>
-
-        <article>
-          <header><span>Post 7 by friend_seven</span></header>
-          <div class="media" style="background: #4a8c86"></div>
-          <div class="actions">
-            ♡ 💬 <a href="/p/fixture-post-7/"><time>7h</time></a>
-          </div>
-          <p class="caption">Seventh post.</p>
-        </article>
       </div>
     </main>
+
+    <!-- The posts. The script at the end adds them to the feed a moment after the page loaded. -->
+    <template id="feed-posts">
+      <article>
+        <header>
+          <span>Post 1 by friend_one</span>
+          <button
+            type="button"
+            class="more"
+            aria-label="More options"
+            onclick="
+              document.body.append(
+                document.getElementById('post-options-template').content.cloneNode(true),
+              )
+            "
+          >
+            …
+          </button>
+        </header>
+        <div class="media" style="background: #4a7c8c"></div>
+        <div class="actions">
+          ♡ 💬 <a href="/p/fixture-post-1/"><time>1h</time></a>
+        </div>
+        <p class="caption">First post from someone I follow.</p>
+      </article>
+
+      <article>
+        <header><span>Post 2 by friend_two</span></header>
+        <div class="media" style="background: #8c6a4a"></div>
+        <div class="actions">
+          ♡ 💬 <a href="/p/fixture-post-2/"><time>2h</time></a>
+        </div>
+        <p class="caption">Second post.</p>
+      </article>
+
+      <div class="suggested">
+        <div>
+          <h4>Suggested for you</h4>
+          <a href="/explore/people/">See all</a>
+        </div>
+        <div>stranger_one · Follow</div>
+        <div>stranger_two · Follow</div>
+      </div>
+
+      <article>
+        <header><span>Post 3 by friend_three</span></header>
+        <div class="media" style="background: #5a8c4a"></div>
+        <div class="actions">
+          ♡ 💬 <a href="/p/fixture-post-3/"><time>3h</time></a>
+        </div>
+        <!-- A followed account's caption may start with the ad label, and a comment may be exactly
+             the label. Only the post header counts, so this post stays. -->
+        <p class="caption">Anzeige<br />Third post.</p>
+        <p class="caption">Sponsored</p>
+      </article>
+
+      <article>
+        <header>
+          <span>Post 4 by brand_account</span>
+          <span>Sponsored</span>
+        </header>
+        <div class="media" style="background: #8c4a7a"></div>
+        <div class="actions">
+          ♡ 💬 <a href="/p/fixture-post-4/"><time>4h</time></a>
+        </div>
+        <p class="caption">An ad.</p>
+      </article>
+
+      <article>
+        <header><span>Post 5 by friend_five</span></header>
+        <div class="media tall" style="background: #4a5a8c"></div>
+        <div class="actions">
+          ♡ 💬 <a href="/p/fixture-post-5/"><time>5h</time></a>
+        </div>
+        <p class="caption">A tall post, taller than the screen.</p>
+      </article>
+
+      <article>
+        <header><span>Post 6 by friend_six</span></header>
+        <div class="media" style="background: #8c8a4a"></div>
+        <div class="actions">
+          ♡ 💬 <a href="/p/fixture-post-6/"><time>6h</time></a>
+        </div>
+        <p class="caption">Sixth post.</p>
+      </article>
+
+      <article>
+        <header><span>Post 7 by friend_seven</span></header>
+        <div class="media" style="background: #4a8c86"></div>
+        <div class="actions">
+          ♡ 💬 <a href="/p/fixture-post-7/"><time>7h</time></a>
+        </div>
+        <p class="caption">Seventh post.</p>
+      </article>
+    </template>
 
     <!-- Like Instagram, a dialog is added to the page when it opens and removed when it closes. -->
     <template id="post-options-template">
@@ -349,6 +377,12 @@
       <p id="fixture-status" role="status"></p>
     </div>
     <script>
+      setTimeout(() => {
+        document
+          .querySelector('.feed')
+          .append(document.getElementById('feed-posts').content.cloneNode(true));
+      }, 300);
+
       document.getElementById('fixture-load-again').addEventListener('click', () => {
         const status = document.getElementById('fixture-status');
         const firstSize = new Map();
